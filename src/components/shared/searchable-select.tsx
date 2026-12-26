@@ -133,7 +133,6 @@ export function SearchableSelect({
       <PopoverContent
         className={cn('w-[var(--radix-popover-trigger-width)] min-w-[180px] p-0', className)}
         align="start"
-        onOpenAutoFocus={(e) => e.preventDefault()}
       >
         <Command shouldFilter>
           <CommandInput

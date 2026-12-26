@@ -4,28 +4,32 @@
  * Purchase Sheet — direct vendor purchase bills (no PO needed).
  *
  *  • List of previous purchase bill entries with a per-row action menu
- *    (View — detailed page in a new tab / Edit / Print / View
+ *    (View — full bill summary page in a new tab / Edit / Print / View
  *    Attachment / Delete). Rows do NOT open on click — everything goes
  *    through the action menu.
  *  • "Add New Purchase" — a full-form page (module tabs hide while open),
- *    POS-terminal style:
- *      – LEFT column — "Vendor / Suppliers Detail" (vertical stack):
- *        fiscal year (running year + finance-enabled years), AD date with
- *        Miti (BS) bidirectional auto-sync, vendor (searchable, with a
- *        separate "+" add button), invoice no., payment mode (searchable,
- *        starts blank — Credit, Cash, Bank, Wallet, ledgers), payment
- *        status, store that received the goods, Contract (MOU) — a direct
- *        blank field, not a toggle.
- *      – LEFT column, below — "Items Description": every added item with
- *        VAT + the overall discount box (Rs or %).
- *      – RIGHT column, full width — "Purchase Items": sn, item (type to
- *        search), qty, auto unit, unit cost, VAT 13% toggle, discount
- *        (amount or %). Enter/Tab on a line opens the next line; empty
- *        open lines never block saving.
- *      – RIGHT column, below — "Billing Summary": totals, department /
- *        branch (optional — when filled the purchase auto-posts a
- *        voucher), amount in words, note, drag & drop attachment (≤ 1 MB)
- *        and one row of Hold / View Hold / Save / Save + New.
+ *    POS-terminal style, four rows:
+ *      – ROW 1 LEFT — "Bill Details" (vertical stack): fiscal year (running
+ *        year + finance-enabled years), store that received the goods,
+ *        vendor (searchable, with a separate "+" add button AFTER the
+ *        field), bill date (AD) with Miti (BS) bidirectional auto-sync,
+ *        invoice no. / bill no., payment mode (searchable, starts blank —
+ *        Credit, Cash, Bank, Wallet, ledgers) and Contract (MOU) — a direct
+ *        blank field, not a toggle. Payment status has NO field: it is
+ *        derived from the payment mode (credit → unpaid, else paid).
+ *      – ROW 1 RIGHT — "Items Description": every added item with VAT +
+ *        the overall discount box (Rs or %).
+ *      – ROW 2 — "Purchase Items" — full width, AFTER the items
+ *        description: sn, item (type to search), qty, auto unit, unit
+ *        cost, VAT 13% toggle, discount (amount or %). Enter/Tab on a
+ *        line opens the next line; empty open lines never block saving.
+ *        Below the table: the Total Amount box, then the Department /
+ *        Branch field right after it (optional — when filled the purchase
+ *        auto-posts a voucher).
+ *      – ROW 3 — LEFT: drag & drop attachment (≤ 1 MB) with the Note box
+ *        BELOW it · RIGHT: "Billing Summary" totals + amount in words.
+ *      – ROW 4 — Save actions bottom right: Hold / View Hold / Save /
+ *        Save + New (with shortcut keys).
  *  • Bill numbers follow "PU-{fiscal year}-{seq}" (e.g. PU-83/84-01),
  *    continuing within the fiscal year.
  *  • After every successful save a print popup ALWAYS appears with two
@@ -73,7 +77,7 @@ import {
 import { SearchableSelect } from '@/components/shared/searchable-select'
 import { printHtml } from '@/lib/print'
 import {
-  buildPurchaseBillNormalHtml, buildPurchaseBillDetailedHtml, amountInWords,
+  buildPurchaseBillNormalHtml, buildPurchaseBillDetailedHtml, buildPurchaseBillViewHtml, amountInWords,
   type PurchaseBillPrintData,
 } from './purchase-print'
 import { usePropertyStore } from '@/lib/store'
@@ -255,7 +259,6 @@ interface PurchaseFormState {
   vendorId: string
   invoiceNumber: string
   paymentMode: string
-  paymentStatus: string
   store: string
   department: string
   contractId: string
@@ -285,7 +288,6 @@ function freshForm(keep?: Partial<PurchaseFormState>): PurchaseFormState {
     vendorId: '',
     invoiceNumber: '',
     paymentMode: '', // always blank — filled manually on every entry
-    paymentStatus: 'paid',
     store: '',
     department: '',
     contractId: '',
@@ -342,12 +344,16 @@ function toPrintData(
     paymentStatus: bill.paymentStatus,
     paymentMethod: bill.paymentMethod,
     notes: bill.notes,
+    hasAttachment: !!bill.attachment,
     lines: bill.lines?.map((l) => ({
       itemName: l.itemName,
       quantity: l.quantity,
       unit: l.unit,
       unitCost: l.unitCost,
       amount: l.amount,
+      vatEnabled: l.vatEnabled,
+      discountType: l.discountType,
+      discountValue: l.discountValue,
     })) ?? [],
     subtotal: bill.subtotal,
     discountAmount: bill.discountAmount,
@@ -622,7 +628,11 @@ export function PurchaseSheetView() {
         billDate: body.billDate,
         mitiBS: body.mitiBS,
         fiscalYear: body.fiscalYear,
-        paymentStatus: body.paymentStatus,
+        // payment status is derived from the picked payment mode — a credit
+        // purchase stays unpaid until settled, everything else is paid now
+        paymentStatus: paymentModes.find((m) => m.name === body.paymentMode)?.kind === 'credit'
+          ? 'unpaid'
+          : 'paid',
         paymentMode: body.paymentMode,
         store: body.store,
         department: body.department,
@@ -848,7 +858,6 @@ export function PurchaseSheetView() {
         vendorId: bill.vendorId,
         invoiceNumber: bill.invoiceNumber ?? '',
         paymentMode: bill.paymentMethod ?? '',
-        paymentStatus: bill.paymentStatus,
         store: bill.store ?? '',
         department: bill.department ?? '',
         contractId: bill.contractId ?? '',
@@ -1054,14 +1063,16 @@ export function PurchaseSheetView() {
     if (!ok) toast.error('Could not open the print dialog')
   }
 
-  /** View — the fully detailed bill page opens in a NEW TAB (A4 layout). */
-  const viewBillDetailed = (bill: PurchaseBill) => {
+  /** View — the FULL purchase bill summary (vendor details, items
+   *  description, billing summary) opens in a NEW TAB. This is a screen
+   *  view, NOT the A4 print layout — printing stays on the Print action. */
+  const viewBillSummary = (bill: PurchaseBill) => {
     const data = toPrintData(bill, {
       name: activeProperty?.name ?? 'Hotel',
       address: [activeProperty?.address, activeProperty?.city].filter(Boolean).join(', ') || null,
       phone: activeProperty?.phone ?? null,
     })
-    openHtmlInNewTab(buildPurchaseBillDetailedHtml(data, 'a4'))
+    openHtmlInNewTab(buildPurchaseBillViewHtml(data))
   }
 
   // ── Shared option lists for the searchable dropdowns ──
@@ -1139,146 +1150,145 @@ export function PurchaseSheetView() {
           </div>
         </div>
 
+        {/* ── Row 1 — Bill Details (left) · Items Description (right) ── */}
         <div className="grid gap-2 lg:grid-cols-3">
-          {/* ── LEFT: vendor / suppliers detail (vertical) + items description ── */}
-          <div className="space-y-2">
-            {/* ── Vendor / Suppliers Detail (vertical stack, POS-terminal style) ── */}
-            <Card className="p-3">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor / Suppliers Detail</h3>
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label>Fiscal Year <span className="text-[10px] font-normal text-muted-foreground">(running / finance-enabled) *</span></Label>
-                  <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
-                    <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Fiscal year">
-                      <SelectValue placeholder="Select fiscal year" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {fyOptions.map((fy) => (
-                        <SelectItem key={fy} value={fy} className="text-xs">{fy}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {formTouched && formFyMissing && <FieldError>Fiscal year is required</FieldError>}
+          {/* ── LEFT — Bill Details (vertical stack, POS-terminal style):
+                fiscal year → store → vendor → bill date AD/BS → invoice →
+                payment mode → contract (MOU). Payment status is derived from
+                the payment mode (credit → unpaid), no field for it. ── */}
+          <Card className="p-3">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bill Details</h3>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label>Fiscal Year <span className="text-[10px] font-normal text-muted-foreground">(running / finance-enabled) *</span></Label>
+                <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
+                  <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Fiscal year">
+                    <SelectValue placeholder="Select fiscal year" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {fyOptions.map((fy) => (
+                      <SelectItem key={fy} value={fy} className="text-xs">{fy}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {formTouched && formFyMissing && <FieldError>Fiscal year is required</FieldError>}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Store <span className="text-[10px] font-normal text-muted-foreground">(which store received the goods)</span></Label>
+                <SearchableSelect
+                  options={storeOptionList}
+                  value={form.store}
+                  onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
+                  placeholder="Type or pick a store…"
+                  searchPlaceholder="Search store…"
+                  emptyText="No stores yet — type a name and press Use"
+                  allowFreeText
+                  allowClear
+                  aria-label="Store that received the items"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Vendor / Suppliers *</Label>
+                <div className="flex items-center gap-1.5">
+                  <SearchableSelect
+                    className="flex-1"
+                    triggerClassName="flex-1"
+                    options={vendorOptions}
+                    value={form.vendorId}
+                    onValueChange={onVendorChange}
+                    placeholder="Type to find a vendor…"
+                    searchPlaceholder="Search vendor by name / category…"
+                    emptyText="No active vendors — add one with +"
+                    aria-label="Select vendor"
+                  />
+                  <Button
+                    type="button" variant="outline" size="icon" className="size-8 shrink-0"
+                    onClick={() => setVendorOpen(true)}
+                    aria-label="Add new vendor"
+                    title="Add new vendor"
+                  >
+                    <Plus className="size-4" />
+                  </Button>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1.5">
-                    <Label>Date (AD) <span className="text-[10px] font-normal text-muted-foreground">*</span></Label>
-                    <Input
-                      type="date"
-                      className="h-8 text-xs"
-                      value={form.billDate}
-                      onChange={(e) => onBillDateChange(e.target.value)}
-                    />
-                    {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Miti (BS)</Label>
-                    <Input
-                      placeholder="2083-09-15"
-                      className={cn('h-8 text-xs', mitiInvalid && 'border-red-400 focus-visible:ring-red-400')}
-                      value={form.mitiBS}
-                      onChange={(e) => onMitiChange(e.target.value)}
-                      aria-label="Miti in Bikram Sambat"
-                    />
-                    {mitiInvalid && <FieldError>Valid BS date</FieldError>}
-                  </div>
-                </div>
+                {formTouched && formVendorMissing && <FieldError>Vendor is required</FieldError>}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1.5">
-                  <Label>Vendor / Suppliers *</Label>
-                  <div className="flex items-center gap-1.5">
-                    <SearchableSelect
-                      className="flex-1"
-                      triggerClassName="flex-1"
-                      options={vendorOptions}
-                      value={form.vendorId}
-                      onValueChange={onVendorChange}
-                      placeholder="Type to find a vendor…"
-                      searchPlaceholder="Search vendor by name / category…"
-                      emptyText="No active vendors — add one with +"
-                      aria-label="Select vendor"
-                    />
-                    <Button
-                      type="button" variant="outline" size="icon" className="size-8 shrink-0"
-                      onClick={() => setVendorOpen(true)}
-                      aria-label="Add new vendor"
-                      title="Add new vendor"
-                    >
-                      <Plus className="size-4" />
-                    </Button>
-                  </div>
-                  {formTouched && formVendorMissing && <FieldError>Vendor is required</FieldError>}
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Vendor Invoice / Bill No. *</Label>
+                  <Label>Bill Date (AD) <span className="text-[10px] font-normal text-muted-foreground">*</span></Label>
                   <Input
-                    placeholder="e.g., INV-2045"
+                    type="date"
                     className="h-8 text-xs"
-                    value={form.invoiceNumber}
-                    onChange={(e) => setForm((f) => ({ ...f, invoiceNumber: e.target.value }))}
+                    value={form.billDate}
+                    onChange={(e) => onBillDateChange(e.target.value)}
                   />
-                  {formTouched && formInvoiceMissing && <FieldError>Invoice / bill no. is required</FieldError>}
+                  {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Payment Mode *</Label>
-                  <SearchableSelect
-                    options={payModeOptions}
-                    value={form.paymentMode}
-                    onValueChange={(v) => setForm((f) => ({ ...f, paymentMode: v }))}
-                    placeholder="Select mode — Credit, Cash, Bank…"
-                    searchPlaceholder="Search payment mode…"
-                    emptyText="No payment modes found"
-                    aria-label="Payment mode"
+                  <Label>Miti (BS)</Label>
+                  <Input
+                    placeholder="2083-09-15"
+                    className={cn('h-8 text-xs', mitiInvalid && 'border-red-400 focus-visible:ring-red-400')}
+                    value={form.mitiBS}
+                    onChange={(e) => onMitiChange(e.target.value)}
+                    aria-label="Miti in Bikram Sambat"
                   />
-                  {formTouched && formModeMissing && <FieldError>Payment mode is required</FieldError>}
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Payment Status</Label>
-                  <Select value={form.paymentStatus} onValueChange={(v) => setForm((f) => ({ ...f, paymentStatus: v }))}>
-                    <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Payment status"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {PAYMENT_STATUSES.map((s) => (
-                        <SelectItem key={s} value={s} className="text-xs capitalize">{s}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Store <span className="text-[10px] font-normal text-muted-foreground">(which store received the goods)</span></Label>
-                  <SearchableSelect
-                    options={storeOptionList}
-                    value={form.store}
-                    onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
-                    placeholder="Type or pick a store…"
-                    searchPlaceholder="Search store…"
-                    emptyText="No stores yet — type a name and press Use"
-                    allowFreeText
-                    allowClear
-                    aria-label="Store that received the items"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Contract (MOU) <span className="text-[10px] font-normal text-muted-foreground">(fixed rates)</span></Label>
-                  <SearchableSelect
-                    options={contractOptions}
-                    value={form.contractId}
-                    onValueChange={onContractChange}
-                    placeholder={form.vendorId
-                      ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates · pick to auto-fill')
-                      : 'Select a vendor first'}
-                    searchPlaceholder="Search contract…"
-                    emptyText="No active contracts for this vendor"
-                    allowClear
-                    disabled={!form.vendorId}
-                    aria-label="Contract (MOU) for fixed rates"
-                  />
-                  <p className="text-[10px] text-muted-foreground">
-                    Leave blank for manual rates — selecting a contract auto-fills item rates from it.
-                  </p>
+                  {mitiInvalid && <FieldError>Valid BS date</FieldError>}
                 </div>
               </div>
-            </Card>
 
-            {/* ── Items Description (below vendor detail, before purchase items) ── */}
+              <div className="space-y-1.5">
+                <Label>Invoice No. / Bill No. *</Label>
+                <Input
+                  placeholder="e.g., INV-2045"
+                  className="h-8 text-xs"
+                  value={form.invoiceNumber}
+                  onChange={(e) => setForm((f) => ({ ...f, invoiceNumber: e.target.value }))}
+                />
+                {formTouched && formInvoiceMissing && <FieldError>Invoice / bill no. is required</FieldError>}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Payment Mode *</Label>
+                <SearchableSelect
+                  options={payModeOptions}
+                  value={form.paymentMode}
+                  onValueChange={(v) => setForm((f) => ({ ...f, paymentMode: v }))}
+                  placeholder="Select mode — Credit, Cash, Bank…"
+                  searchPlaceholder="Search payment mode…"
+                  emptyText="No payment modes found"
+                  aria-label="Payment mode"
+                />
+                {formTouched && formModeMissing && <FieldError>Payment mode is required</FieldError>}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Contract (MOU) <span className="text-[10px] font-normal text-muted-foreground">(fixed rates)</span></Label>
+                <SearchableSelect
+                  options={contractOptions}
+                  value={form.contractId}
+                  onValueChange={onContractChange}
+                  placeholder={form.vendorId
+                    ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates · pick to auto-fill')
+                    : 'Select a vendor first'}
+                  searchPlaceholder="Search contract…"
+                  emptyText="No active contracts for this vendor"
+                  allowClear
+                  disabled={!form.vendorId}
+                  aria-label="Contract (MOU) for fixed rates"
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  Leave blank for manual rates — selecting a contract auto-fills item rates from it.
+                </p>
+              </div>
+            </div>
+          </Card>
+
+          {/* ── RIGHT — Items Description (the Purchase Items table follows
+              full width BELOW this card) ── */}
+          <div className="lg:col-span-2">
             <Card className="p-3">
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Description</h3>
@@ -1286,7 +1296,7 @@ export function PurchaseSheetView() {
               </div>
               {filledLines.length === 0 ? (
                 <p className="rounded-md bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
-                  Items you add in the Purchase Items table appear here with VAT applied
+                  Items you add in the Purchase Items table below appear here with VAT applied
                 </p>
               ) : (
                 <ul className="divide-y divide-border">
@@ -1359,423 +1369,438 @@ export function PurchaseSheetView() {
               </div>
             </Card>
           </div>
+        </div>
 
-          {/* ── RIGHT: purchase items (full width) + billing summary ── */}
-          <div className="space-y-2 lg:col-span-2">
-            {/* ── Purchase Items ── */}
-            <Card className="p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Items</h3>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary" className="text-[11px]">{form.lines.length} line{form.lines.length !== 1 ? 's' : ''}</Badge>
-                  <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={addLine}>
-                    <Plus className="size-3.5" /> Add
-                  </Button>
-                </div>
-              </div>
+        {/* ── Row 2 — Purchase Items — full width, AFTER the items
+            description card, with the Total Amount box and the Department /
+            Branch field right after it ── */}
+        <Card className="p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Items</h3>
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary" className="text-[11px]">{form.lines.length} line{form.lines.length !== 1 ? 's' : ''}</Badge>
+              <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={addLine}>
+                <Plus className="size-3.5" /> Add
+              </Button>
+            </div>
+          </div>
 
-              {/* Desktop table */}
-              <div className="hidden sm:block">
-                <div className="max-h-[46vh] overflow-auto rounded-lg border border-border">
-                  <Table className="table-fixed">
-                    <TableHeader className="sticky top-0 z-10 bg-background">
-                      <TableRow>
-                        <TableHead className="w-[32px] text-xs">Sn</TableHead>
-                        <TableHead className="text-xs">Items</TableHead>
-                        <TableHead className="w-[74px] text-xs">Quantity</TableHead>
-                        <TableHead className="w-[46px] text-xs">Unit</TableHead>
-                        <TableHead className="w-[84px] text-xs">Unit Cost</TableHead>
-                        <TableHead className="w-[68px] text-center text-xs">VAT 13%</TableHead>
-                        <TableHead className="w-[104px] text-xs">Discount</TableHead>
-                        <TableHead className="w-[88px] text-right text-xs">Amount</TableHead>
-                        <TableHead className="w-[38px]" />
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {form.lines.map((line, idx) => {
-                        const item = itemById.get(line.inventoryItemId)
-                        const computed = lineComputeds[idx]
-                        const mouRate = contractRates.get(line.inventoryItemId)
-                        const isMouRate = mouRate != null && line.unitCost === mouRate
-                        const bad = formTouched && line.inventoryItemId && (Number(line.quantity) || 0) <= 0
-                        return (
-                          <TableRow key={line.key} className={cn('transition-colors hover:bg-muted/40', bad && 'bg-red-50/50 dark:bg-red-950/20')}>
-                            <TableCell className="text-xs text-muted-foreground">{idx + 1}</TableCell>
-                            <TableCell>
-                              <SearchableSelect
-                                options={itemOptions}
-                                value={line.inventoryItemId}
-                                onValueChange={(v) => onItemChange(idx, v)}
-                                placeholder="Type to find an item…"
-                                searchPlaceholder="Search item by name / category…"
-                                emptyText="No item matches"
-                                triggerClassName="h-7"
-                                footerLabel="+  Create new item…"
-                                onFooterSelect={() => setNewItemOpen(true)}
-                                aria-label={`Item for line ${idx + 1}`}
-                              />
-                              {item && (
-                                <p className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                                  <span>in stock: {item.currentStock} {item.unit}</span>
-                                  {isMouRate && (
-                                    <Badge variant="outline" className="gap-0.5 border-cyan-300 bg-cyan-50 px-1 py-0 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
-                                      <FileSignature className="size-2.5" /> MOU rate
-                                    </Badge>
-                                  )}
-                                </p>
+          {/* Desktop table */}
+          <div className="hidden sm:block">
+            <div className="max-h-[46vh] overflow-auto rounded-lg border border-border">
+              <Table className="table-fixed">
+                <TableHeader className="sticky top-0 z-10 bg-background">
+                  <TableRow>
+                    <TableHead className="w-[32px] text-xs">Sn</TableHead>
+                    <TableHead className="text-xs">Items</TableHead>
+                    <TableHead className="w-[74px] text-xs">Quantity</TableHead>
+                    <TableHead className="w-[46px] text-xs">Unit</TableHead>
+                    <TableHead className="w-[84px] text-xs">Unit Cost</TableHead>
+                    <TableHead className="w-[68px] text-center text-xs">VAT 13%</TableHead>
+                    <TableHead className="w-[104px] text-xs">Discount</TableHead>
+                    <TableHead className="w-[88px] text-right text-xs">Amount</TableHead>
+                    <TableHead className="w-[38px]" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {form.lines.map((line, idx) => {
+                    const item = itemById.get(line.inventoryItemId)
+                    const computed = lineComputeds[idx]
+                    const mouRate = contractRates.get(line.inventoryItemId)
+                    const isMouRate = mouRate != null && line.unitCost === mouRate
+                    const bad = formTouched && line.inventoryItemId && (Number(line.quantity) || 0) <= 0
+                    return (
+                      <TableRow key={line.key} className={cn('transition-colors hover:bg-muted/40', bad && 'bg-red-50/50 dark:bg-red-950/20')}>
+                        <TableCell className="text-xs text-muted-foreground">{idx + 1}</TableCell>
+                        <TableCell>
+                          <SearchableSelect
+                            options={itemOptions}
+                            value={line.inventoryItemId}
+                            onValueChange={(v) => onItemChange(idx, v)}
+                            placeholder="Type to find an item…"
+                            searchPlaceholder="Search item by name / category…"
+                            emptyText="No item matches"
+                            triggerClassName="h-7"
+                            footerLabel="+  Create new item…"
+                            onFooterSelect={() => setNewItemOpen(true)}
+                            aria-label={`Item for line ${idx + 1}`}
+                          />
+                          {item && (
+                            <p className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                              <span>in stock: {item.currentStock} {item.unit}</span>
+                              {isMouRate && (
+                                <Badge variant="outline" className="gap-0.5 border-cyan-300 bg-cyan-50 px-1 py-0 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+                                  <FileSignature className="size-2.5" /> MOU rate
+                                </Badge>
                               )}
-                            </TableCell>
-                            <TableCell>
-                              <Input
-                                type="number" min={0} step={0.01}
-                                className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:qty`}
-                                value={line.quantity || ''}
-                                onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
-                                onKeyDown={(e) => onLineKeyDown(e, idx, 'qty')}
-                              />
-                            </TableCell>
-                            <TableCell className="text-xs text-muted-foreground">{item?.unit ?? '—'}</TableCell>
-                            <TableCell>
-                              <Input
-                                type="number" min={0} step={0.01}
-                                className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:cost`}
-                                value={line.unitCost || ''}
-                                onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
-                                onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
-                              />
-                            </TableCell>
-                            <TableCell className="text-center">
-                              <button
-                                type="button" role="switch" aria-checked={line.vatEnabled}
-                                aria-label={`VAT 13% for line ${idx + 1}`}
-                                onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
-                                className={cn(
-                                  'inline-flex h-7 items-center rounded-md border px-2 text-[11px] font-semibold transition-colors',
-                                  line.vatEnabled
-                                    ? 'border-cyan-400 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
-                                    : 'border-input text-muted-foreground hover:bg-muted/50',
-                                )}
-                              >
-                                13%
-                              </button>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  aria-label={`Discount type for line ${idx + 1}`}
-                                  title={line.discountType === 'amount' ? 'Discount by amount (Rs.)' : 'Discount by percent (%)'}
-                                  onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
-                                  className="h-7 w-9 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50"
-                                >
-                                  {line.discountType === 'amount' ? 'Rs' : '%'}
-                                </button>
-                                <Input
-                                  type="number" min={0} step={0.01}
-                                  className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:discount`}
-                                  value={line.discountValue || ''}
-                                  onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
-                                  onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
-                                  aria-label={`Discount for line ${idx + 1}`}
-                                />
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-right text-xs font-semibold">
-                              {formatNPR(computed?.net ?? 0)}
-                            </TableCell>
-                            <TableCell className="p-0 text-center">
-                              <Button
-                                variant="ghost" size="icon" className="size-7 text-red-500 hover:text-red-600"
-                                onClick={() => removeLine(idx)}
-                                disabled={form.lines.length <= 1}
-                                aria-label="Remove line"
-                              >
-                                <MinusCircle className="size-3.5" />
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-                <p className="mt-1.5 text-[10px] text-muted-foreground">
-                  Press <span className="font-mono">Enter</span> or <span className="font-mono">Tab</span> on the discount field to open the next item line — empty open lines never block saving.
-                </p>
-              </div>
-
-              {/* Mobile cards */}
-              <div className="space-y-2 sm:hidden">
-                {form.lines.map((line, idx) => {
-                  const item = itemById.get(line.inventoryItemId)
-                  const computed = lineComputeds[idx]
-                  const mouRate = contractRates.get(line.inventoryItemId)
-                  const isMouRate = mouRate != null && line.unitCost === mouRate
-                  return (
-                    <div key={line.key} className="space-y-2 rounded-lg border border-border p-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-semibold text-muted-foreground">#{idx + 1}</span>
-                        <SearchableSelect
-                          className="flex-1"
-                          options={itemOptions}
-                          value={line.inventoryItemId}
-                          onValueChange={(v) => onItemChange(idx, v)}
-                          placeholder="Type to find an item…"
-                          searchPlaceholder="Search item…"
-                          emptyText="No item matches"
-                          triggerClassName="h-8 flex-1"
-                          footerLabel="+  Create new item…"
-                          onFooterSelect={() => setNewItemOpen(true)}
-                          aria-label={`Item for line ${idx + 1}`}
-                        />
-                        <Button variant="ghost" size="icon" className="size-7 shrink-0 text-red-500" onClick={() => removeLine(idx)} disabled={form.lines.length <= 1} aria-label="Remove line">
-                          <MinusCircle className="size-3.5" />
-                        </Button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <Label className="text-[10px] text-muted-foreground">Qty{item ? ` (${item.unit})` : ''}</Label>
+                            </p>
+                          )}
+                        </TableCell>
+                        <TableCell>
                           <Input
-                            type="number" min={0} step={0.01} className="h-7 text-xs" data-lf={`${idx}:qty`}
-                            value={line.quantity || ''} onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
+                            type="number" min={0} step={0.01}
+                            className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:qty`}
+                            value={line.quantity || ''}
+                            onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
                             onKeyDown={(e) => onLineKeyDown(e, idx, 'qty')}
                           />
-                        </div>
-                        <div>
-                          <Label className="text-[10px] text-muted-foreground">Unit Cost</Label>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{item?.unit ?? '—'}</TableCell>
+                        <TableCell>
                           <Input
-                            type="number" min={0} step={0.01} className="h-7 text-xs" data-lf={`${idx}:cost`}
-                            value={line.unitCost || ''} onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
+                            type="number" min={0} step={0.01}
+                            className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:cost`}
+                            value={line.unitCost || ''}
+                            onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
                             onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
                           />
-                        </div>
-                      </div>
-                      <div className="flex items-end gap-2">
-                        <button
-                          type="button" role="switch" aria-checked={line.vatEnabled}
-                          aria-label={`VAT 13% for line ${idx + 1}`}
-                          onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
-                          className={cn(
-                            'h-7 shrink-0 rounded-md border px-2 text-[11px] font-semibold transition-colors',
-                            line.vatEnabled
-                              ? 'border-cyan-400 bg-cyan-50 text-cyan-700 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
-                              : 'border-input text-muted-foreground',
-                          )}
-                        >
-                          VAT 13%
-                        </button>
-                        <div className="flex flex-1 items-center gap-1">
+                        </TableCell>
+                        <TableCell className="text-center">
                           <button
-                            type="button" aria-label="Discount type"
-                            onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
-                            className="h-7 w-9 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground"
+                            type="button" role="switch" aria-checked={line.vatEnabled}
+                            aria-label={`VAT 13% for line ${idx + 1}`}
+                            onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
+                            className={cn(
+                              'inline-flex h-7 items-center rounded-md border px-2 text-[11px] font-semibold transition-colors',
+                              line.vatEnabled
+                                ? 'border-cyan-400 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
+                                : 'border-input text-muted-foreground hover:bg-muted/50',
+                            )}
                           >
-                            {line.discountType === 'amount' ? 'Rs' : '%'}
+                            13%
                           </button>
-                          <Input
-                            type="number" min={0} step={0.01} className="h-7 text-xs" data-lf={`${idx}:discount`}
-                            value={line.discountValue || ''} onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
-                            onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
-                            aria-label={`Discount for line ${idx + 1}`}
-                          />
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between text-xs">
-                        {isMouRate && (
-                          <Badge variant="outline" className="gap-1 border-cyan-300 bg-cyan-50 px-1.5 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
-                            <FileSignature className="size-2.5" /> MOU rate
-                          </Badge>
-                        )}
-                        <span className="ml-auto font-semibold">{formatNPR(computed?.net ?? 0)}</span>
-                      </div>
-                    </div>
-                  )
-                })}
-                <Button variant="outline" size="sm" className="h-7 w-full gap-1 text-xs" onClick={addLine}>
-                  <Plus className="size-3.5" /> Add Item Line
-                </Button>
-              </div>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Discount type for line ${idx + 1}`}
+                              title={line.discountType === 'amount' ? 'Discount by amount (Rs.)' : 'Discount by percent (%)'}
+                              onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
+                              className="h-7 w-9 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50"
+                            >
+                              {line.discountType === 'amount' ? 'Rs' : '%'}
+                            </button>
+                            <Input
+                              type="number" min={0} step={0.01}
+                              className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:discount`}
+                              value={line.discountValue || ''}
+                              onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
+                              onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
+                              aria-label={`Discount for line ${idx + 1}`}
+                            />
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right text-xs font-semibold">
+                          {formatNPR(computed?.net ?? 0)}
+                        </TableCell>
+                        <TableCell className="p-0 text-center">
+                          <Button
+                            variant="ghost" size="icon" className="size-7 text-red-500 hover:text-red-600"
+                            onClick={() => removeLine(idx)}
+                            disabled={form.lines.length <= 1}
+                            aria-label="Remove line"
+                          >
+                            <MinusCircle className="size-3.5" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+            <p className="mt-1.5 text-[10px] text-muted-foreground">
+              Press <span className="font-mono">Enter</span> or <span className="font-mono">Tab</span> on the discount field to open the next item line — empty open lines never block saving.
+            </p>
+          </div>
 
-              {formTouched && formLinesInvalid && (
-                <p className="mt-2"><FieldError>Add at least one item and a quantity greater than 0</FieldError></p>
-              )}
+          {/* Mobile cards */}
+          <div className="space-y-2 sm:hidden">
+            {form.lines.map((line, idx) => {
+              const item = itemById.get(line.inventoryItemId)
+              const computed = lineComputeds[idx]
+              const mouRate = contractRates.get(line.inventoryItemId)
+              const isMouRate = mouRate != null && line.unitCost === mouRate
+              return (
+                <div key={line.key} className="space-y-2 rounded-lg border border-border p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold text-muted-foreground">#{idx + 1}</span>
+                    <SearchableSelect
+                      className="flex-1"
+                      options={itemOptions}
+                      value={line.inventoryItemId}
+                      onValueChange={(v) => onItemChange(idx, v)}
+                      placeholder="Type to find an item…"
+                      searchPlaceholder="Search item…"
+                      emptyText="No item matches"
+                      triggerClassName="h-8 flex-1"
+                      footerLabel="+  Create new item…"
+                      onFooterSelect={() => setNewItemOpen(true)}
+                      aria-label={`Item for line ${idx + 1}`}
+                    />
+                    <Button variant="ghost" size="icon" className="size-7 shrink-0 text-red-500" onClick={() => removeLine(idx)} disabled={form.lines.length <= 1} aria-label="Remove line">
+                      <MinusCircle className="size-3.5" />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <Label className="text-[10px] text-muted-foreground">Qty{item ? ` (${item.unit})` : ''}</Label>
+                      <Input
+                        type="number" min={0} step={0.01} className="h-7 text-xs" data-lf={`${idx}:qty`}
+                        value={line.quantity || ''} onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
+                        onKeyDown={(e) => onLineKeyDown(e, idx, 'qty')}
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[10px] text-muted-foreground">Unit Cost</Label>
+                      <Input
+                        type="number" min={0} step={0.01} className="h-7 text-xs" data-lf={`${idx}:cost`}
+                        value={line.unitCost || ''} onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
+                        onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <button
+                      type="button" role="switch" aria-checked={line.vatEnabled}
+                      aria-label={`VAT 13% for line ${idx + 1}`}
+                      onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
+                      className={cn(
+                        'h-7 shrink-0 rounded-md border px-2 text-[11px] font-semibold transition-colors',
+                        line.vatEnabled
+                          ? 'border-cyan-400 bg-cyan-50 text-cyan-700 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
+                          : 'border-input text-muted-foreground',
+                      )}
+                    >
+                      VAT 13%
+                    </button>
+                    <div className="flex flex-1 items-center gap-1">
+                      <button
+                        type="button" aria-label="Discount type"
+                        onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
+                        className="h-7 w-9 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground"
+                      >
+                        {line.discountType === 'amount' ? 'Rs' : '%'}
+                      </button>
+                      <Input
+                        type="number" min={0} step={0.01} className="h-7 text-xs" data-lf={`${idx}:discount`}
+                        value={line.discountValue || ''} onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
+                        onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
+                        aria-label={`Discount for line ${idx + 1}`}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    {isMouRate && (
+                      <Badge variant="outline" className="gap-1 border-cyan-300 bg-cyan-50 px-1.5 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+                        <FileSignature className="size-2.5" /> MOU rate
+                      </Badge>
+                    )}
+                    <span className="ml-auto font-semibold">{formatNPR(computed?.net ?? 0)}</span>
+                  </div>
+                </div>
+              )
+            })}
+            <Button variant="outline" size="sm" className="h-7 w-full gap-1 text-xs" onClick={addLine}>
+              <Plus className="size-3.5" /> Add Item Line
+            </Button>
+          </div>
+
+          {formTouched && formLinesInvalid && (
+            <p className="mt-2"><FieldError>Add at least one item and a quantity greater than 0</FieldError></p>
+          )}
+
+          {/* Total Amount box, then the Department / Branch field right
+              after it (optional — when filled the purchase auto-posts a
+              voucher for this department) */}
+          <div className="mt-3 space-y-3 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <span className="text-[10px] text-muted-foreground">items total before overall discount &amp; VAT</span>
+              <div className="flex items-baseline gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Amount</span>
+                <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(subtotal)}</span>
+              </div>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-[1fr_17rem] sm:items-center">
+              <div className="space-y-1">
+                <Label>Department / Branch <span className="text-[10px] font-normal text-muted-foreground">(optional)</span></Label>
+                <p className="text-[10px] text-muted-foreground">
+                  If filled, the purchase item movement auto-generates a voucher posting (DR Inventory / CR AP) for this department.
+                </p>
+              </div>
+              <SearchableSelect
+                options={departmentOptions}
+                value={form.department}
+                onValueChange={(v) => setForm((f) => ({ ...f, department: v }))}
+                placeholder="Select department / branch…"
+                searchPlaceholder="Search department…"
+                emptyText="No departments found"
+                allowClear
+                aria-label="Department or branch for voucher posting"
+              />
+            </div>
+          </div>
+        </Card>
+
+        {/* ── Row 3 — Attachment (note box BELOW it) on the left ·
+            Billing Summary on the right ── */}
+        <div className="grid gap-2 lg:grid-cols-2">
+          <div className="space-y-2">
+            {/* Attachment — click or drag & drop (≤ 1 MB) */}
+            <Card className="p-3">
+              <div className="space-y-1.5">
+                <Label>Attachment <span className="text-[10px] font-normal text-muted-foreground">(bill scan / photo, ≤ 1 MB)</span></Label>
+                {form.attachment ? (
+                  <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5">
+                    <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{form.attachment.name}</span>
+                    <span className="shrink-0 text-[10px] text-muted-foreground">{(form.attachment.size / 1024).toFixed(0)} KB</span>
+                    <Button
+                      type="button" variant="ghost" size="icon" className="size-6"
+                      aria-label="View attachment" title="View attachment"
+                      onClick={() => openDataUrl(form.attachment!.data)}
+                    >
+                      <Eye className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button" variant="ghost" size="icon" className="size-6 text-red-500"
+                      aria-label="Remove attachment" title="Remove attachment"
+                      onClick={removeAttachment}
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div
+                    role="button" tabIndex={0}
+                    aria-label="Attach purchase file — click or drag and drop"
+                    onClick={() => document.getElementById('purchase-attachment-input')?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        document.getElementById('purchase-attachment-input')?.click()
+                      }
+                    }}
+                    onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setDragOver(false)
+                      const file = e.dataTransfer.files?.[0]
+                      if (file) onAttachmentSelected(file)
+                    }}
+                    className={cn(
+                      'flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-3 text-xs transition-colors',
+                      dragOver
+                        ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300'
+                        : 'border-border text-muted-foreground hover:border-cyan-400 hover:bg-cyan-50/40 hover:text-cyan-700 dark:hover:bg-cyan-950/20',
+                    )}
+                  >
+                    <Upload className="size-3.5" />
+                    Drag &amp; drop a file here, or click to attach
+                    <input
+                      id="purchase-attachment-input"
+                      type="file" className="hidden" accept="image/*,.pdf"
+                      onChange={(e) => { onAttachmentSelected(e.target.files?.[0] ?? null); e.target.value = '' }}
+                      aria-label="Attach purchase file"
+                    />
+                  </div>
+                )}
+              </div>
             </Card>
 
-            {/* ── Billing Summary (totals + department + note + attachment + save) ── */}
+            {/* Note — below the attachment field */}
             <Card className="p-3">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Billing Summary</h3>
-              <div className="grid gap-3 md:grid-cols-2">
-                {/* totals + department */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Subtotal Amount</span>
-                    <span className="font-medium">{formatNPR(subtotal)}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Discount Amount</span>
-                    <span className="font-medium text-red-600">−{formatNPR(overallDiscount)}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Non-taxable Amount</span>
-                    <span className="font-medium">{formatNPR(nonTaxable)}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Vatable Amount</span>
-                    <span className="font-medium">{formatNPR(taxable)}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">VAT 13%</span>
-                    <span className="font-medium">{formatNPR(vatAmount)}</span>
-                  </div>
-                  <div className="flex items-center justify-between border-t border-border pt-2.5">
-                    <span className="text-xs font-semibold">Grand Total</span>
-                    <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(grandTotal)}</span>
-                  </div>
-
-                  {/* Department / Branch — optional; when filled the purchase
-                      auto-posts a voucher for this department */}
-                  <div className="space-y-1.5 border-t border-border pt-2.5">
-                    <Label>Department / Branch <span className="text-[10px] font-normal text-muted-foreground">(optional)</span></Label>
-                    <SearchableSelect
-                      options={departmentOptions}
-                      value={form.department}
-                      onValueChange={(v) => setForm((f) => ({ ...f, department: v }))}
-                      placeholder="Select department / branch…"
-                      searchPlaceholder="Search department…"
-                      emptyText="No departments found"
-                      allowClear
-                      aria-label="Department or branch for voucher posting"
-                    />
-                    <p className="text-[10px] text-muted-foreground">
-                      If filled, the purchase item movement auto-generates a voucher posting (DR Inventory / CR AP) for this department.
-                    </p>
-                  </div>
-                </div>
-
-                {/* words + note + attachment + actions */}
-                <div className="space-y-2.5">
-                  <div className="rounded-md bg-muted/50 p-2">
-                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Amount in words (printed on hardcopy)</p>
-                    <p className="text-[11px] italic leading-snug">{amountInWords(grandTotal)}</p>
-                  </div>
-
-                  {/* Note section — after the billing summary */}
-                  <div className="space-y-1.5">
-                    <Label>Note <span className="text-[10px] font-normal text-muted-foreground">(any related purchase description)</span></Label>
-                    <Textarea
-                      placeholder="Delivery remarks, due date…"
-                      className="min-h-[52px] text-xs"
-                      value={form.notes}
-                      onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                      rows={2}
-                    />
-                  </div>
-
-                  {/* Attachment — click or drag & drop (≤ 1 MB) */}
-                  <div className="space-y-1.5">
-                    <Label>Attachment <span className="text-[10px] font-normal text-muted-foreground">(bill scan / photo, ≤ 1 MB)</span></Label>
-                    {form.attachment ? (
-                      <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5">
-                        <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{form.attachment.name}</span>
-                        <span className="shrink-0 text-[10px] text-muted-foreground">{(form.attachment.size / 1024).toFixed(0)} KB</span>
-                        <Button
-                          type="button" variant="ghost" size="icon" className="size-6"
-                          aria-label="View attachment" title="View attachment"
-                          onClick={() => openDataUrl(form.attachment!.data)}
-                        >
-                          <Eye className="size-3.5" />
-                        </Button>
-                        <Button
-                          type="button" variant="ghost" size="icon" className="size-6 text-red-500"
-                          aria-label="Remove attachment" title="Remove attachment"
-                          onClick={removeAttachment}
-                        >
-                          <X className="size-3.5" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <div
-                        role="button" tabIndex={0}
-                        aria-label="Attach purchase file — click or drag and drop"
-                        onClick={() => document.getElementById('purchase-attachment-input')?.click()}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            document.getElementById('purchase-attachment-input')?.click()
-                          }
-                        }}
-                        onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
-                        onDragLeave={() => setDragOver(false)}
-                        onDrop={(e) => {
-                          e.preventDefault()
-                          setDragOver(false)
-                          const file = e.dataTransfer.files?.[0]
-                          if (file) onAttachmentSelected(file)
-                        }}
-                        className={cn(
-                          'flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-3 text-xs transition-colors',
-                          dragOver
-                            ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300'
-                            : 'border-border text-muted-foreground hover:border-cyan-400 hover:bg-cyan-50/40 hover:text-cyan-700 dark:hover:bg-cyan-950/20',
-                        )}
-                      >
-                        <Upload className="size-3.5" />
-                        Drag &amp; drop a file here, or click to attach
-                        <input
-                          id="purchase-attachment-input"
-                          type="file" className="hidden" accept="image/*,.pdf"
-                          onChange={(e) => { onAttachmentSelected(e.target.files?.[0] ?? null); e.target.value = '' }}
-                          aria-label="Attach purchase file"
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  <p className="rounded-md bg-cyan-50 p-2 text-[11px] leading-snug text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300">
-                    On save, stock for each item is increased and a purchase movement is posted to the
-                    ledger{form.department ? ', plus a voucher for the selected department' : ''} — then the print popup opens.
-                  </p>
-                </div>
-              </div>
-
-              {/* Save actions — full-width row, with shortcuts (no cancel button) */}
-              <div className="mt-1 grid grid-cols-2 gap-2 border-t border-border pt-3 xl:grid-cols-4">
-                <Button
-                  type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
-                  onClick={holdPurchase}
-                  title="Hold this draft (Alt+H)"
-                >
-                  <PauseCircle className="size-4 shrink-0" /> Hold
-                  <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+H</kbd>
-                </Button>
-                <Button
-                  type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
-                  onClick={() => setHoldsOpen(true)}
-                  title="View held drafts (Alt+V)"
-                >
-                  <FolderOpen className="size-4 shrink-0" /> Hold{holds.length > 0 ? ` (${holds.length})` : ''}
-                  <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+V</kbd>
-                </Button>
-                <Button
-                  className="h-9 gap-1.5 px-2 text-xs" disabled={saveMutation.isPending}
-                  onClick={() => submitPurchase('save')}
-                  title="Save purchase (Ctrl+S)"
-                >
-                  <Save className="size-4 shrink-0" /> {saveMutation.isPending ? 'Saving…' : editId ? 'Update' : 'Save'}
-                  <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+S</kbd>
-                </Button>
-                <Button
-                  className="h-9 gap-1.5 bg-cyan-600 px-2 text-xs hover:bg-cyan-700" disabled={saveMutation.isPending}
-                  onClick={() => submitPurchase('new')}
-                  title="Save and start a new purchase (Ctrl+Shift+S)"
-                >
-                  <FilePlus2 className="size-4 shrink-0" /> Save + New
-                  <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+⇧S</kbd>
-                </Button>
+              <div className="space-y-1.5">
+                <Label>Note <span className="text-[10px] font-normal text-muted-foreground">(any related purchase description)</span></Label>
+                <Textarea
+                  placeholder="Delivery remarks, due date…"
+                  className="min-h-[52px] text-xs"
+                  value={form.notes}
+                  onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+                  rows={3}
+                />
               </div>
             </Card>
           </div>
+
+          {/* Billing Summary */}
+          <Card className="p-3">
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Billing Summary</h3>
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Subtotal Amount</span>
+                <span className="font-medium">{formatNPR(subtotal)}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Discount Amount</span>
+                <span className="font-medium text-red-600">−{formatNPR(overallDiscount)}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Non-taxable Amount</span>
+                <span className="font-medium">{formatNPR(nonTaxable)}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Vatable Amount</span>
+                <span className="font-medium">{formatNPR(taxable)}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">VAT 13%</span>
+                <span className="font-medium">{formatNPR(vatAmount)}</span>
+              </div>
+              <div className="flex items-center justify-between border-t border-border pt-2.5">
+                <span className="text-xs font-semibold">Grand Total</span>
+                <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(grandTotal)}</span>
+              </div>
+
+              <div className="rounded-md bg-muted/50 p-2">
+                <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Amount in words (printed on hardcopy)</p>
+                <p className="text-[11px] italic leading-snug">{amountInWords(grandTotal)}</p>
+              </div>
+
+              <p className="rounded-md bg-cyan-50 p-2 text-[11px] leading-snug text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300">
+                On save, stock for each item is increased and a purchase movement is posted to the
+                ledger{form.department ? ', plus a voucher for the selected department' : ''} — then the print popup opens.
+              </p>
+            </div>
+          </Card>
+        </div>
+
+        {/* ── Row 4 — Save actions (bottom right, with shortcuts) ── */}
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-2.5">
+          <Button
+            type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
+            onClick={holdPurchase}
+            title="Hold this draft (Alt+H)"
+          >
+            <PauseCircle className="size-4 shrink-0" /> Hold
+            <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+H</kbd>
+          </Button>
+          <Button
+            type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
+            onClick={() => setHoldsOpen(true)}
+            title="View held drafts (Alt+V)"
+          >
+            <FolderOpen className="size-4 shrink-0" /> Hold{holds.length > 0 ? ` (${holds.length})` : ''}
+            <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+V</kbd>
+          </Button>
+          <Button
+            className="h-9 gap-1.5 px-2 text-xs" disabled={saveMutation.isPending}
+            onClick={() => submitPurchase('save')}
+            title="Save purchase (Ctrl+S)"
+          >
+            <Save className="size-4 shrink-0" /> {saveMutation.isPending ? 'Saving…' : editId ? 'Update' : 'Save'}
+            <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+S</kbd>
+          </Button>
+          <Button
+            className="h-9 gap-1.5 bg-cyan-600 px-2 text-xs hover:bg-cyan-700" disabled={saveMutation.isPending}
+            onClick={() => submitPurchase('new')}
+            title="Save and start a new purchase (Ctrl+Shift+S)"
+          >
+            <FilePlus2 className="size-4 shrink-0" /> Save + New
+            <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+⇧S</kbd>
+          </Button>
         </div>
 
         {/* ── Inline "create new inventory item" dialog ── */}
@@ -2151,7 +2176,7 @@ export function PurchaseSheetView() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-48">
-                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => viewBillDetailed(bill)}>
+                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => viewBillSummary(bill)}>
                               <Eye className="size-3.5" /> View <span className="ml-auto text-[10px] text-muted-foreground">new tab</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem className="gap-2 text-xs" onClick={() => void loadBillForEdit(bill.id)}>
