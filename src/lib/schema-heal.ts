@@ -158,6 +158,9 @@ export interface HealResult {
   columnsAdded: number
   skipped: number
   errors: number
+  /** Drifted column types repaired to the schema-declared type (22P03
+   *  float class; PostgreSQL full-heal path only). */
+  typesRepaired?: number
   /** L3 operator path: true when the instance is production-classified and
    *  writes are denied by the db-guard — nothing was attempted; the
    *  prepared-SQL artifact carries what a human must apply instead. */
@@ -175,6 +178,9 @@ export interface PreparedHealSummary {
   uniquePending: string[]
   /** Rows the dedupe pass would remove (-1 = pre-check unavailable). */
   duplicateRows: number
+  /** Drifted column types (SQLSTATE 22P03 class) the operator must repair
+   *  (empty = none pending). Auto-fixable subset first, manual after. */
+  typeDrift: Array<{ table: string; column: string; expected: string; observed: string; autoFixable: boolean }>
   precheckComplete: boolean
 }
 
@@ -187,6 +193,159 @@ function groupSchemaPatches(tables?: string[]): Map<string, [string, string, str
     tableColumns.get(table)!.push([column, pgType, sqliteType])
   }
   return tableColumns
+}
+
+// ─── Column-type drift — the SQLSTATE 22P03 class ────────────────────────
+//
+// "incorrect binary data format in bind parameter N" — the live failure
+// class on the production Supabase DB (observed on StockMovement.quantity:
+// legacy numeric column where prisma/schema.prisma declares Float).
+//
+// MECHANISM: Prisma's engine binds every Float parameter as BINARY float8
+// (extended protocol). PostgreSQL parses that parameter in the TARGET
+// COLUMN's type — when the live column has drifted (numeric vs the schema's
+// DOUBLE PRECISION), the binary payload cannot be parsed → 22P03 and every
+// write to that column dies. IMPORTANT: `pgbouncer=true` does NOT close this
+// class — on Prisma 6.x (Rust engine) it only avoids stale NAMED prepared
+// statements (the 26000 class, via per-query BEGIN/DEALLOCATE ALL wrapping);
+// binary binds still occur. Only repairing the drifted column type closes
+// 22P03. (Verified against Postgres statement logs — see
+// scripts/audit-column-types.cjs, the CLI twin of this runtime path.)
+
+export interface ColumnTypeDrift {
+  table: string
+  column: string
+  /** Base expected type from schema-patches.json, e.g. 'DOUBLE PRECISION'. */
+  expected: string
+  /** Live information_schema.data_type, e.g. 'numeric'. */
+  observed: string
+  /** ALTER statement repairing this column. */
+  fixSql: string
+  /** True only for the safe float class (numeric/int/real/text → DOUBLE
+   *  PRECISION); anything else is reported for the operator, never applied. */
+  autoFixable: boolean
+}
+
+/** information_schema.data_type for each base type emitted by
+ *  scripts/generate-schema-patches.js TYPE_MAP (keep both in sync —
+ *  mirrors scripts/audit-column-types.cjs). */
+const EXPECTED_DATA_TYPE: Record<string, string> = {
+  'TEXT': 'text',
+  'INTEGER': 'integer',
+  'BOOLEAN': 'boolean',
+  'DOUBLE PRECISION': 'double precision',
+  'TIMESTAMP(3)': 'timestamp without time zone',
+  'JSONB': 'jsonb',
+}
+
+/** Observed types that cast cleanly to DOUBLE PRECISION — the 22P03
+ *  float class auto-fix whitelist (mirrors audit-column-types.cjs). */
+const FLOAT_FIXABLE_FROM = new Set([
+  'numeric', 'integer', 'bigint', 'smallint', 'real',
+  'money', 'text', 'character varying',
+])
+
+/** Strip the DEFAULT clause generate-schema-patches.js appends. */
+function baseType(pgType: string): string {
+  return String(pgType).split(' DEFAULT ')[0].trim()
+}
+
+/** Is the live DATABASE_URL PostgreSQL? */
+function liveIsPostgres(): boolean {
+  const url = process.env.DATABASE_URL || ''
+  return url.startsWith('postgresql://') || url.startsWith('postgres://')
+}
+
+/**
+ * Read-only: compare live column types against the Prisma schema
+ * (via schema-patches.json). PostgreSQL only — SQLite is dynamically
+ * typed, drift is not a failure class there. Returns [] when there is
+ * nothing to repair. One information_schema query per call.
+ */
+export async function auditColumnTypeDrift(db: PrismaClient): Promise<ColumnTypeDrift[]> {
+  if (!liveIsPostgres()) return []
+  const rows = await db.$queryRawUnsafe(
+    `SELECT table_name, column_name, data_type FROM information_schema.columns WHERE table_schema = 'public'`,
+  ) as Array<{ table_name: string; column_name: string; data_type: string }>
+  const live = new Map(rows.map(r => [`${r.table_name}.${r.column_name}`, r.data_type]))
+
+  const drift: ColumnTypeDrift[] = []
+  for (const [table, column, pgType] of SCHEMA_PATCHES) {
+    const expectedBase = baseType(pgType)
+    const expected = EXPECTED_DATA_TYPE[expectedBase]
+    if (!expected) continue // unmapped expected type — not checked
+    const observed = live.get(`${table}.${column}`)
+    if (observed === undefined || observed === expected) continue
+    const using = expectedBase === 'BOOLEAN' ? `"${column}" <> 0` : `"${column}"::${expectedBase}`
+    drift.push({
+      table,
+      column,
+      expected: expectedBase,
+      observed,
+      autoFixable: expectedBase === 'DOUBLE PRECISION' && FLOAT_FIXABLE_FROM.has(observed),
+      fixSql: `ALTER TABLE "${table}" ALTER COLUMN "${column}" TYPE ${expectedBase} USING ${using}`,
+    })
+  }
+  return drift
+}
+
+/** Result of the drift repair pass. */
+export interface TypeRepairResult {
+  /** Columns converted to the schema-declared type (22P03 class closed). */
+  repaired: number
+  /** ALTERs that failed (already logged individually). */
+  failed: number
+  /** Drift outside the auto-fix whitelist — operator decision required. */
+  manual: Array<{ table: string; column: string; expected: string; observed: string; fixSql: string }>
+}
+
+/**
+ * Repair the AUTO-FIXABLE column-type drift (the 22P03 float class:
+ * numeric/int/real/money/text → DOUBLE PRECISION, cast with USING).
+ * Drift outside the whitelist is only REPORTED — same policy as the
+ * operator CLI (scripts/audit-column-types.cjs --fix). Idempotent: after a
+ * successful repair the audit finds no drift and this is a no-op.
+ *
+ * Only call when writes are allowed (the boot heal path already sits
+ * behind the L3 prodWritesDenied() gate; on-demand callers must check
+ * prodWritesDenied() first — see healAndRetry).
+ */
+export async function repairColumnTypes(db: PrismaClient): Promise<TypeRepairResult> {
+  const drift = await auditColumnTypeDrift(db)
+  if (drift.length === 0) return { repaired: 0, failed: 0, manual: [] }
+
+  let repaired = 0
+  let failed = 0
+  const manual: TypeRepairResult['manual'] = []
+  for (const d of drift) {
+    if (!d.autoFixable) {
+      manual.push({ table: d.table, column: d.column, expected: d.expected, observed: d.observed, fixSql: d.fixSql })
+      continue
+    }
+    try {
+      await db.$executeRawUnsafe(d.fixSql)
+      repaired++
+      console.log(
+        `[schema-sync] ✅ Repaired column type ${d.table}.${d.column}: ${d.observed} → ${d.expected.toLowerCase()}` +
+          ` — SQLSTATE 22P03 class closed for this column`,
+      )
+    } catch (err) {
+      failed++
+      console.warn(
+        `[schema-sync] ⚠️ Failed to repair ${d.table}.${d.column} (${d.observed} → ${d.expected}):`,
+        err instanceof Error ? err.message : String(err),
+      )
+    }
+  }
+  if (manual.length > 0) {
+    console.warn(
+      `[schema-sync] ⚠️ ${manual.length} drifted column(s) OUTSIDE the auto-fix whitelist — operator review required:`,
+    )
+    for (const m of manual) {
+      console.warn(`[schema-sync]    ${m.table}.${m.column}: expected ${m.expected}, observed ${m.observed} → ${m.fixSql}`)
+    }
+  }
+  return { repaired, failed, manual }
 }
 
 // ─── Schema audit (read-only) ────────────────────────────────────────────
@@ -392,16 +551,36 @@ export async function writePreparedHealSql(db: PrismaClient): Promise<PreparedHe
     }
   }
 
+  // 2.5 Which column types have drifted? (SQLSTATE 22P03 class — read-only;
+  //     Postgres only, SQLite is dynamically typed)
+  let typeDrift: ColumnTypeDrift[] = []
+  if (isPostgres) {
+    try {
+      typeDrift = await auditColumnTypeDrift(db)
+    } catch {
+      typeDrift = []
+    }
+  }
+
   const dir = path.join(process.cwd(), 'backups', 'prepared-sql')
   const filePath = path.join(dir, 'pending-schema-heal.sql')
   const missingColumnCount = (audit?.missingColumns ?? []).reduce((n, t) => n + t.columns.length, 0)
   const missingTables = audit?.missingTables ?? []
   const precheckComplete = audit !== null
+  const driftSummary = typeDrift.map(d => ({
+    table: d.table, column: d.column, expected: d.expected, observed: d.observed, autoFixable: d.autoFixable,
+  }))
 
   // Nothing pending → remove a stale artifact so its presence == work owed.
-  if (precheckComplete && missingTables.length === 0 && missingColumnCount === 0 && uniquePending.length === 0) {
+  if (
+    precheckComplete &&
+    missingTables.length === 0 &&
+    missingColumnCount === 0 &&
+    uniquePending.length === 0 &&
+    typeDrift.length === 0
+  ) {
     try { fs.rmSync(filePath, { force: true }) } catch { /* best-effort */ }
-    return { path: filePath, missingTables, missingColumnCount, uniquePending: [], duplicateRows: 0, precheckComplete }
+    return { path: filePath, missingTables, missingColumnCount, uniquePending: [], duplicateRows: 0, typeDrift: [], precheckComplete }
   }
 
   // 3. Build the artifact — the exact statements the sync would have run.
@@ -436,6 +615,7 @@ export async function writePreparedHealSql(db: PrismaClient): Promise<PreparedHe
   }
   lines.push(`-- PENDING: ${missingTables.length} table(s), ${missingColumnCount} column(s), ` +
     `${uniquePending.length} unique index(es)` +
+    (typeDrift.length > 0 ? `, ${typeDrift.length} drifted column type(s) (SQLSTATE 22P03 class)` : '') +
     (uniquePending.some(u => u.duplicates > 0)
       ? `, ${uniquePending.reduce((n, u) => n + Math.max(u.duplicates, 0), 0)} duplicate row(s) to dedupe`
       : ''))
@@ -473,8 +653,25 @@ export async function writePreparedHealSql(db: PrismaClient): Promise<PreparedHe
     lines.push('COMMIT;')
   }
 
+  if (typeDrift.length > 0) {
+    lines.push('')
+    lines.push('-- ── 3. Column-type drift — SQLSTATE 22P03 class ─────────────────')
+    lines.push('--    The live column type differs from prisma/schema.prisma (e.g. legacy')
+    lines.push('--    NUMERIC where the schema declares Float/DOUBLE PRECISION). Prisma')
+    lines.push('--    binds Float parameters as binary float8 — a drifted column cannot')
+    lines.push('--    parse them, so every write to the column dies with')
+    lines.push('--    "incorrect binary data format in bind parameter N". The float-class')
+    lines.push('--    casts are lossless; review before applying.')
+    lines.push('BEGIN;')
+    for (const d of typeDrift) {
+      lines.push(`-- ${d.table}.${d.column}: expected ${d.expected}, observed ${d.observed}${d.autoFixable ? '' : '  (OUTSIDE the auto-fix whitelist — review)'}`)
+      lines.push(`${d.fixSql};`)
+    }
+    lines.push('COMMIT;')
+  }
+
   lines.push('')
-  lines.push('-- ── 3. Verify after applying (read-only) ────────────────────────────')
+  lines.push('-- ── 4. Verify after applying (read-only) ────────────────────────────')
   for (const { spec, duplicates } of uniquePending) {
     const groupBy = spec.columns.map(c => `"${c}"`).join(', ')
     lines.push(`-- expect 0 remaining duplicates:`)
@@ -498,6 +695,7 @@ export async function writePreparedHealSql(db: PrismaClient): Promise<PreparedHe
     missingColumnCount,
     uniquePending: uniquePending.map(u => u.spec.indexName),
     duplicateRows: uniquePending.reduce((n, u) => n + Math.max(u.duplicates, 0), 0),
+    typeDrift: driftSummary,
     precheckComplete,
   }
 }
@@ -566,9 +764,13 @@ export async function healSchema(opts: {
       )
     }
     const drift = prepared
-      ? prepared.missingTables.length > 0 || prepared.missingColumnCount > 0 || prepared.uniquePending.length > 0
+      ? prepared.missingTables.length > 0 || prepared.missingColumnCount > 0 ||
+        prepared.uniquePending.length > 0 || prepared.typeDrift.length > 0
         ? `Pending: ${prepared.missingTables.length} table(s), ${prepared.missingColumnCount} column(s), ` +
           `${prepared.uniquePending.length} unique index(es)` +
+          (prepared.typeDrift.length > 0
+            ? `, ${prepared.typeDrift.length} drifted column type(s) (SQLSTATE 22P03 class — StockMovement.quantity-class binary-bind failures)`
+            : '') +
           (prepared.duplicateRows > 0 ? ` (+${prepared.duplicateRows} duplicate row(s) to dedupe)` : '') +
           `. Prepared SQL → ${prepared.path} — apply during a human-approved deployment window ` +
           '(ALLOW_PROD_WRITES=1, set by an operator) or with the owner role.'
@@ -646,6 +848,23 @@ export async function healSchema(opts: {
     }
 
     if (full) {
+      // 4.5 Repair drifted column types — the SQLSTATE 22P03 class
+      // ("incorrect binary data format in bind parameter N"). Legacy
+      // numeric/int/text columns where the schema declares Float make every
+      // binary float8 bind fail; converting the column closes the class.
+      // Auto-fix whitelist only (mirrors scripts/audit-column-types.cjs);
+      // anything else is logged for the operator. Idempotent: after one
+      // successful repair the audit finds no drift. Non-fatal on error.
+      try {
+        const repair = await repairColumnTypes(db)
+        if (repair.repaired > 0) result.typesRepaired = repair.repaired
+      } catch (err) {
+        console.warn(
+          '[schema-sync] ⚠️ Column-type drift repair failed (non-fatal):',
+          err instanceof Error ? err.message : String(err),
+        )
+      }
+
       // 5. Add critical indexes (non-fatal)
       const indexes = [
         `CREATE INDEX IF NOT EXISTS "FolioTransaction_journalEntryId_idx" ON "FolioTransaction"("journalEntryId")`,
@@ -747,8 +966,12 @@ export async function healSchema(opts: {
   }
 
   if (log) {
-    if (result.tablesCreated > 0 || result.columnsAdded > 0) {
-      console.log(`[schema-sync] ✅ Schema patched: ${result.columnsAdded} columns added, ${result.tablesCreated} tables created, ${result.skipped} already exist, ${result.errors} errors`)
+    if (result.tablesCreated > 0 || result.columnsAdded > 0 || (result.typesRepaired ?? 0) > 0) {
+      console.log(
+        `[schema-sync] ✅ Schema patched: ${result.columnsAdded} columns added, ${result.tablesCreated} tables created` +
+          `${(result.typesRepaired ?? 0) > 0 ? `, ${result.typesRepaired} column type(s) repaired (22P03 class)` : ''}` +
+          `, ${result.skipped} already exist, ${result.errors} errors`,
+      )
     } else {
       console.log(`[schema-sync] ✅ Schema is up to date (${result.skipped} columns checked)`)
     }
@@ -774,6 +997,21 @@ export function isMissingSchemaError(err: unknown): boolean {
   if (/\bP202[12]\b/.test(msg)) return true
   if (/no such (column|table)/i.test(msg)) return true
   return /does not exist/i.test(msg) && /\b(column|relation|table)\b/i.test(msg)
+}
+
+/**
+ * Detect the SQLSTATE 22P03 binary-bind failure class — "incorrect binary
+ * data format in bind parameter N". Root cause: a live column type that
+ * drifted from the Prisma schema (e.g. StockMovement.quantity numeric vs
+ * schema Float) cannot parse Prisma's binary float8 binds. NOT closed by
+ * pgbouncer=true (binary binds still occur on Prisma 6.x); the repair is a
+ * one-time column-type conversion (repairColumnTypes), after which the
+ * retried statement binds cleanly.
+ */
+export function isBinaryBindFormatError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false
+  if (/\b22P03\b/.test(err.message)) return true
+  return /incorrect binary data format in bind parameter/i.test(err.message)
 }
 
 // Dedupe concurrent heals + rate-limit repeats. ALTER TABLE ... IF NOT EXISTS
@@ -809,7 +1047,11 @@ export async function healAndRetry<T>(fn: () => Promise<T>, tables: string[]): P
   try {
     return await fn()
   } catch (err) {
-    if (!isMissingSchemaError(err)) throw err
+    // 22P03 (binary-bind failure → column-type drift) has its own repair
+    // path (repairColumnTypes); everything else needs the missing-schema
+    // heal. Neither matches → surface the original error untouched.
+    const bindFormat = isBinaryBindFormatError(err)
+    if (!bindFormat && !isMissingSchemaError(err)) throw err
 
     // L3: on a production-classified instance the healing write would be
     // denied by the db-guard — do NOT attempt it (no denial noise), do NOT
@@ -834,6 +1076,33 @@ export async function healAndRetry<T>(fn: () => Promise<T>, tables: string[]): P
     const now = Date.now()
     if (now - (lastHealAttempt.get(key) ?? 0) > HEAL_COOLDOWN_MS) {
       lastHealAttempt.set(key, now)
+
+      if (bindFormat) {
+        // SQLSTATE 22P03: a drifted column type cannot parse the binary
+        // float8 bind. Repair the auto-fixable float class once, then
+        // retry ONLY when a repair actually landed — an unrepaired retry
+        // would fail identically and only add noise.
+        let repairedCount = 0
+        try {
+          const { db } = await import('@/lib/db')
+          const repair = await repairColumnTypes(db)
+          repairedCount = repair.repaired
+          if (repairedCount > 0) {
+            console.warn(
+              `[schema-heal] SQLSTATE 22P03 (binary bind) on [${tables.join(', ')}] → ` +
+                `${repairedCount} drifted column type(s) repaired — retrying query`,
+            )
+          }
+        } catch (repairErr) {
+          console.warn(
+            '[schema-heal] Column-type repair failed:',
+            repairErr instanceof Error ? repairErr.message : String(repairErr),
+          )
+        }
+        if (repairedCount > 0) return await fn()
+        throw err
+      }
+
       try {
         const healed = await healOnce(tables)
         console.warn(

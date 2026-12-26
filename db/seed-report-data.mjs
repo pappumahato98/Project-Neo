@@ -14,8 +14,10 @@ import { normalizeProcessEnvDatabaseUrl } from '../scripts/lib/db-url.js'
 // binary float8; if a live column type has drifted from the Prisma schema
 // (e.g. legacy NUMERIC vs schema Float → the 22P03 "incorrect binary data
 // format in bind parameter N" failure on StockMovement.quantity), every
-// such INSERT dies. Simple protocol (pgbouncer=true) sends text literals
-// and is immune to column-type drift. Detect drift: scripts/audit-column-types.cjs
+// such INSERT dies. pgbouncer=true removes stale NAMED statements (26000)
+// but binary binds STILL occur on Prisma 6.x — the drift itself must be
+// repaired: scripts/audit-column-types.cjs --fix, or the boot-time schema
+// heal (src/lib/schema-heal.ts → repairColumnTypes) does it automatically.
 normalizeProcessEnvDatabaseUrl()
 
 const db = new PrismaClient()

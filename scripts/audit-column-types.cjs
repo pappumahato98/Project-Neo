@@ -21,13 +21,19 @@
  *   INSERT INTO "public"."StockMovement" (...) VALUES ($1..$8)
  *   → ERROR 22P03: incorrect binary data format in bind parameter 5  (quantity)
  *
- * The app runtime is immune (src/lib/db.ts routes every PrismaClient
- * through pgbouncer=true — simple protocol, text literals). Bare
- * `new PrismaClient()` operator scripts were the exposed class; they are
- * now normalized too (see db/*.mjs, scripts/seed-inventory-extras.js).
- * This tool closes the loop on the other half: the column drift itself,
- * which stays invisible — the app happily writes text literals into a
- * mismatched column — until an unprepared client trips over it.
+ * The app runtime is NOT immune by itself — on Prisma 6.x even with
+ * pgbouncer=true (src/lib/db.ts), binary float8 binds still occur (each
+ * query is wrapped in BEGIN/DEALLOCATE ALL/COMMIT, but the Bind itself is
+ * unchanged — verified against Postgres statement logs). The exposed class
+ * is therefore EVERY client, runtime included. Closures for this drift:
+ *   1. boot-time schema heal (src/lib/schema-heal.ts → repairColumnTypes)
+ *      — repairs the auto-fixable float class automatically whenever
+ *      writes are allowed (dev/staging, or prod with ALLOW_PROD_WRITES=1),
+ *      and stages the SQL into backups/prepared-sql/pending-schema-heal.sql
+ *      on write-denied production boots.
+ *   2. this CLI (operator-run): report + --fix repair.
+ * Bare `new PrismaClient()` operator scripts are normalized too
+ * (db/*.mjs, scripts/seed-inventory-extras.js — see scripts/lib/db-url.js).
  *
  * Usage:
  *   node scripts/audit-column-types.cjs            # report drift, exit 1 if any

@@ -114,8 +114,15 @@ function isSqliteUrl(url: string): boolean {
  * backend — causing SQLSTATE 26000 "prepared statement does not exist"
  * errors (SQLSTATE 26000, invalid_sql_statement_name).
  *
- * `pgbouncer=true` makes the Prisma query engine use simple (unprepared)
- * queries instead. Canonical rules live in scripts/lib/db-url.js:
+ * `pgbouncer=true` makes the Prisma query engine stop caching NAMED
+ * prepared statements — on Prisma 6.x each query is wrapped in
+ * BEGIN / DEALLOCATE ALL / COMMIT, so a pooler backend swap can no longer
+ * strand a stale statement name. NOTE: binary parameter binds still
+ * occur in this mode; column-TYPE drift (SQLSTATE 22P03) is instead
+ * repaired by the boot-time schema heal (schema-heal.ts →
+ * repairColumnTypes) and scripts/audit-column-types.cjs.
+ *
+ * Canonical rules live in scripts/lib/db-url.js:
  *   1. ANY Supabase pooler host (*.pooler.supabase.com, either port) — always
  *   2. other PostgreSQL — only in production (NODE_ENV === 'production')
  *   3. an explicit pgbouncer=… already in the URL is respected as-is

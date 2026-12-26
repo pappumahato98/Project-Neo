@@ -22,9 +22,18 @@
  * THE FIX
  * ───────
  * `pgbouncer=true` in the connection URL tells the Prisma query engine to
- * use the simple query protocol (NO named prepared statements) — safe on
- * every transaction-mode pooler and on any intermediary that can swap the
- * backend connection underneath the client.
+ * stop caching NAMED prepared statements — on Prisma 6.x every query is
+ * wrapped in BEGIN / DEALLOCATE ALL / COMMIT so no statement name can go
+ * stale across a pooler backend swap (verified against Postgres statement
+ * logs). Safe on every transaction-mode pooler and on any intermediary
+ * that can swap the backend connection underneath the client.
+ *
+ * NOTE — this does NOT close SQLSTATE 22P03 ("incorrect binary data format
+ * in bind parameter N"): binary parameter binds still occur in pgbouncer
+ * mode, so a column whose live TYPE drifted from the Prisma schema (legacy
+ * NUMERIC vs schema Float) still fails until the column is repaired.
+ * Repair: `bun run db:fix-types` (scripts/audit-column-types.cjs) or the
+ * boot-time schema heal (src/lib/schema-heal.ts → repairColumnTypes).
  *
  * Rules (deliberately conservative, fail-safe):
  *   1. Any Supabase POOLER host (*.pooler.supabase.com — both ports) →
