@@ -40,6 +40,8 @@ export interface PurchaseBillPrintData {
   mitiBS?: string | null
   fiscalYear?: string | null
   receivedBy?: string | null
+  store?: string | null
+  department?: string | null
   paymentStatus: string
   paymentMethod?: string | null
   notes?: string | null
@@ -159,6 +161,8 @@ export function buildPurchaseBillNormalHtml(data: PurchaseBillPrintData): string
   ${data.mitiBS ? `<div class="row"><span>Miti (BS):</span><span>${esc(data.mitiBS)}</span></div>` : ''}
   <div class="row"><span>Vendor:</span><span>${esc(data.vendorName)}</span></div>
   ${data.vendorPhone ? `<div class="row"><span>Phone:</span><span>${esc(data.vendorPhone)}</span></div>` : ''}
+  ${data.store ? `<div class="row"><span>Store:</span><span>${esc(data.store)}</span></div>` : ''}
+  ${data.department ? `<div class="row"><span>Dept/Branch:</span><span>${esc(data.department)}</span></div>` : ''}
   ${data.receivedBy ? `<div class="row"><span>Received By:</span><span>${esc(data.receivedBy)}</span></div>` : ''}
   <div class="row"><span>Payment:</span><span>${esc(data.paymentStatus.toUpperCase())}${data.paymentMethod ? ` (${esc(data.paymentMethod)})` : ''}</span></div>
   <hr>
@@ -287,6 +291,8 @@ export function buildPurchaseBillDetailedHtml(
         ${data.fiscalYear ? `<div><b>Fiscal Year:</b> ${esc(data.fiscalYear)}</div>` : ''}
         <div><b>Date (AD):</b> ${fmtDate(data.billDate)}</div>
         ${data.mitiBS ? `<div><b>Miti (BS):</b> ${esc(data.mitiBS)}</div>` : ''}
+        ${data.store ? `<div><b>Store:</b> ${esc(data.store)}</div>` : ''}
+        ${data.department ? `<div><b>Dept/Branch:</b> ${esc(data.department)}</div>` : ''}
         <div><b>Payment:</b> ${esc(data.paymentStatus.toUpperCase())}${data.paymentMethod ? ` (${esc(data.paymentMethod)})` : ''}</div>
       </div>
     </div>
@@ -305,9 +311,10 @@ export function buildPurchaseBillDetailedHtml(
     </div>
     <div class="party">
       <h3>Delivered To</h3>
-      <div class="name">${esc(data.hotelName)}</div>
+      <div class="name">${esc(data.store || data.hotelName)}</div>
       <div class="p">
-        ${data.hotelAddress ? `${esc(data.hotelAddress)}<br>` : ''}
+        ${data.store ? `${esc(data.hotelName)}<br>` : (data.hotelAddress ? `${esc(data.hotelAddress)}<br>` : '')}
+        ${data.department ? `Dept/Branch: ${esc(data.department)}<br>` : ''}
         Received by: ${esc(data.receivedBy || '—')}
       </div>
     </div>

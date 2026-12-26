@@ -1243,9 +1243,11 @@ export async function postPurchaseOrder(params: {
   totalAmount: number
   postedBy: string
   propertyId?: string
+  department?: string | null
 }): Promise<void> {
-  const { poId, poNumber, vendorName, totalAmount, postedBy, propertyId } = params
+  const { poId, poNumber, vendorName, totalAmount, postedBy, propertyId, department } = params
   const total = round2(totalAmount)
+  const deptSuffix = department ? ` — Dept: ${department}` : ''
 
   try {
     const invAcct = await findAccountByCode(ACCT.FB_COGS, propertyId)
@@ -1257,15 +1259,15 @@ export async function postPurchaseOrder(params: {
     }
 
     await createJournalEntry({
-      description: `Purchase Order ${poNumber} — ${vendorName}`,
+      description: `Purchase Order ${poNumber} — ${vendorName}${deptSuffix}`,
       reference: `PO-${poNumber}`,
       sourceModule: 'inventory',
       sourceId: poId,
       createdBy: postedBy,
       propertyId,
       lines: [
-        { accountId: invAcct.id, debit: total, credit: 0, narration: `Inventory purchase — PO ${poNumber}` },
-        { accountId: apAcct.id, debit: 0, credit: total, narration: `AP — ${vendorName} — PO ${poNumber}` },
+        { accountId: invAcct.id, debit: total, credit: 0, narration: `Inventory purchase — PO ${poNumber}${deptSuffix}` },
+        { accountId: apAcct.id, debit: 0, credit: total, narration: `AP — ${vendorName} — PO ${poNumber}${deptSuffix}` },
       ],
     })
   } catch (error) {

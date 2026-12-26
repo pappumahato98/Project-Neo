@@ -6,6 +6,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { postPurchaseOrder } from '@/lib/accounting/auto-post'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { adToBS } from '@/lib/nepali-calendar'
 
 // ── Purchase Sheet — direct vendor purchase bills (no PO) ─────
 //
@@ -41,18 +42,53 @@ interface AttachmentInput {
 
 const round2 = (n: number) => Number(n.toFixed(2))
 
-async function generateBillNumber(propertyId: string): Promise<string> {
-  const year = new Date().getFullYear()
-  const prefix = `PB-${year}-`
-  const last = await db.purchaseBill.findFirst({
+/** Nepali fiscal year (Shrawan 1 → Ashadh end) for a date: "2083/84" */
+function fiscalYearOfDate(date: Date): string {
+  const bs = adToBS(date)
+  const startYear = bs.month >= 4 ? bs.year : bs.year - 1
+  return `${startYear}/${String((startYear + 1) % 100).padStart(2, '0')}`
+}
+
+/** Normalize an incoming fiscal-year string to "2083/84" shape. */
+function normalizeFiscalYear(fy?: string | null): string {
+  const raw = (fy ?? '').trim()
+  if (!raw) return fiscalYearOfDate(new Date())
+  const parts = raw.split('/').map((p) => p.replace(/\D/g, ''))
+  let start = parseInt(parts[0] ?? '', 10)
+  if (!Number.isFinite(start) || start <= 0) return fiscalYearOfDate(new Date())
+  if (start > 2100) start = start % 100 + 2000 // "2083" typed as 83-style handled below
+  if (start < 100) start += 2000 // "83" → 2083
+  let end = parts[1] ? parseInt(parts[1], 10) : (start + 1) % 100
+  if (!Number.isFinite(end) || end <= 0) end = (start + 1) % 100
+  return `${start}/${String(end % 100).padStart(2, '0')}`
+}
+
+/** Short suffix of a fiscal year — "2083/84" → "83/84" */
+function fyShort(fy: string): string {
+  const [start, end] = fy.split('/')
+  return `${start.slice(-2)}/${(end ?? '').slice(-2).padStart(2, '0')}`
+}
+
+/**
+ * Purchase bill number — "PU-{fiscal year}-{seq}", e.g. "PU-83/84-01".
+ * The sequence continues within the fiscal year (01, 02, …) and is
+ * scoped per property. All numbers matching the prefix are parsed so the
+ * count stays correct even past 99 (pad grows to 3 digits naturally).
+ */
+async function generateBillNumber(propertyId: string, fiscalYear?: string | null): Promise<string> {
+  const fy = normalizeFiscalYear(fiscalYear)
+  const prefix = `PU-${fyShort(fy)}-`
+  const existing = await db.purchaseBill.findMany({
     where: { propertyId, billNumber: { startsWith: prefix } },
-    orderBy: { billNumber: 'desc' },
     select: { billNumber: true },
+    take: 1000,
   })
-  const nextNum = last
-    ? parseInt(last.billNumber.replace(prefix, ''), 10) + 1
-    : 1
-  return `${prefix}${String(nextNum).padStart(3, '0')}`
+  let max = 0
+  for (const b of existing) {
+    const m = b.billNumber.match(/-(\d+)$/)
+    if (m) max = Math.max(max, parseInt(m[1], 10))
+  }
+  return `${prefix}${String(max + 1).padStart(2, '0')}`
 }
 
 /** Vendor snapshot for a bill (name/contact/address + VAT/PAN pulled from
@@ -94,6 +130,7 @@ type BillShapeCore = {
   discountType: string; discountValue: number
   nonTaxableAmount: number; taxableAmount: number
   paymentStatus: string; paymentMethod: string | null; receivedBy: string | null
+  store: string | null; department: string | null
   notes: string | null; status: string; createdAt: Date
   withContract: boolean; contractId: string | null
   attachmentName: string | null; attachmentType: string | null; attachmentSize: number | null
@@ -125,6 +162,8 @@ function shapeBill(bill: BillShapeCore, vendor?: Record<string, string | null> |
     paymentStatus: bill.paymentStatus,
     paymentMethod: bill.paymentMethod,
     receivedBy: bill.receivedBy,
+    store: bill.store,
+    department: bill.department,
     notes: bill.notes,
     status: bill.status,
     withContract: bill.withContract,
@@ -197,6 +236,7 @@ async function POSTHandler(request: NextRequest) {
     const {
       vendorId, invoiceNumber, billDate, mitiBS, fiscalYear, receivedBy,
       paymentStatus, paymentMethod, paymentMode,
+      store, department,
       withContract, contractId,
       overallDiscountType, overallDiscountValue,
       notes, lines, attachment,
@@ -204,6 +244,7 @@ async function POSTHandler(request: NextRequest) {
       vendorId?: string; invoiceNumber?: string; billDate?: string
       mitiBS?: string; fiscalYear?: string; receivedBy?: string
       paymentStatus?: string; paymentMethod?: string; paymentMode?: string
+      store?: string; department?: string
       withContract?: boolean; contractId?: string | null
       overallDiscountType?: 'amount' | 'percent'; overallDiscountValue?: number
       notes?: string
@@ -220,12 +261,15 @@ async function POSTHandler(request: NextRequest) {
     if (!fiscalYear || !fiscalYear.trim()) {
       return cachedError('Fiscal year is required', 400)
     }
-    if (!lines || !Array.isArray(lines) || lines.length === 0) {
+    // empty (not-yet-filled) entry lines are ignored — only lines with an
+    // item selected are saved
+    const filledLines = (lines ?? []).filter((l) => l && l.inventoryItemId)
+    if (filledLines.length === 0) {
       return cachedError('At least one item line is required', 400)
     }
-    for (const l of lines) {
-      if (!l.inventoryItemId || !(Number(l.quantity) > 0) || Number(l.unitCost) < 0) {
-        return cachedError('Every line needs an inventory item and a quantity greater than 0', 400)
+    for (const l of filledLines) {
+      if (!(Number(l.quantity) > 0) || Number(l.unitCost) < 0) {
+        return cachedError('Every line needs a quantity greater than 0', 400)
       }
     }
 
@@ -269,22 +313,23 @@ async function POSTHandler(request: NextRequest) {
 
     // Resolve every line's inventory item (name + unit are snapshotted onto
     // the bill line so historical bills never drift when items are renamed)
-    const itemIds = [...new Set(lines.map((l) => l.inventoryItemId))]
+    const itemIds = [...new Set(filledLines.map((l) => l.inventoryItemId))]
     const items = await db.inventoryItem.findMany({
       where: { id: { in: itemIds }, propertyId },
       select: { id: true, name: true, unit: true, unitCost: true },
     })
     const itemById = new Map(items.map((i) => [i.id, i]))
-    for (const l of lines) {
+    for (const l of filledLines) {
       if (!itemById.has(l.inventoryItemId)) {
         return cachedError(`Inventory item "${l.inventoryItemId}" not found`, 400)
       }
     }
 
-    const billNumber = await generateBillNumber(propertyId)
+    const normalizedFy = normalizeFiscalYear(fiscalYear)
+    const billNumber = await generateBillNumber(propertyId, normalizedFy)
 
     // ── Totals are computed authoritatively server-side (VAT 13% model) ──
-    const computedLines = lines.map((l) => {
+    const computedLines = filledLines.map((l) => {
       const item = itemById.get(l.inventoryItemId)!
       const qty = Number(l.quantity)
       const cost = Number(l.unitCost)
@@ -333,7 +378,7 @@ async function POSTHandler(request: NextRequest) {
           vendorId,
           vendorName: vendor.name,
           billDate: billDate ? new Date(billDate) : new Date(),
-          fiscalYear: fiscalYear?.trim() || null,
+          fiscalYear: normalizedFy,
           mitiBS: mitiBS?.trim() || null,
           subtotal,
           discountAmount: overallDiscount,
@@ -348,6 +393,8 @@ async function POSTHandler(request: NextRequest) {
             : 'paid',
           paymentMethod: resolvedPaymentMode,
           receivedBy: receivedBy?.trim() || null,
+          store: store?.trim() || null,
+          department: department?.trim() || null,
           notes: notes?.trim() || null,
           status: 'posted',
           withContract: !!withContract,
@@ -419,14 +466,20 @@ async function POSTHandler(request: NextRequest) {
     afterMutation('inventory')
     broadcastEvent('purchase-bill:created', { id: bill.id, billNumber: bill.billNumber, totalAmount })
 
-    // Auto-post to accounting: DR Inventory, CR Accounts Payable
-    postPurchaseOrder({
-      poId: bill.id,
-      poNumber: bill.billNumber,
-      vendorName: vendor.name,
-      totalAmount,
-      postedBy: receivedBy || 'System',
-    }).catch(err => console.error('[auto-post] purchase bill posting failed:', err))
+    // Auto-post to accounting (DR Inventory, CR Accounts Payable) — only
+    // when a department / branch is filled, so the voucher is attributable
+    // to that department's purchase movement
+    if (department && department.trim()) {
+      postPurchaseOrder({
+        poId: bill.id,
+        poNumber: bill.billNumber,
+        vendorName: vendor.name,
+        totalAmount,
+        postedBy: receivedBy || 'System',
+        department: department.trim(),
+        propertyId,
+      }).catch(err => console.error('[auto-post] purchase bill posting failed:', err))
+    }
 
     const snapshots = await vendorSnapshots(propertyId, [vendorId])
     const shaped = shapeBill(bill as BillShapeCore, snapshots.get(vendorId) ?? null)

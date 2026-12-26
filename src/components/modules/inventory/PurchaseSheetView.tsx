@@ -4,24 +4,32 @@
  * Purchase Sheet — direct vendor purchase bills (no PO needed).
  *
  *  • List of previous purchase bill entries with a per-row action menu
- *    (View / Print / Delete) — sortable, filterable, paginated, exportable.
- *  • "Add New Purchase" — a full-form page (module tabs hide while open):
- *      – Bill Details: fiscal year, AD date with Miti (BS) auto-sync
- *        (bidirectional), vendor, invoice no., payment mode with "+"
- *        (Cash / Credit / Bank / Wallet / custom ledgers), With Contract
- *        (MOU) fixed-rate auto-fill, payment status, received by.
- *      – Items Received: sn, item, qty, auto unit, unit cost, VAT 13%
- *        per-line toggle, per-line discount (amount or %). Enter/Tab on a
- *        line opens the next line for adding.
- *      – Items Description: all added items with VAT, overall discount
- *        (amount or %) and a note section.
- *      – Billing Summary: subtotal, discount, non-taxable, vatable,
- *        VAT 13%, grand total + amount in words (also on hardcopy print).
- *      – Saving: attachment (≤ 1 MB) with view/remove badge, and one row
- *        of Hold / View Hold / Save / Save + New with keyboard shortcuts.
+ *    (View — detailed page in a new tab / Edit / Print / View
+ *    Attachment / Delete). Rows do NOT open on click — everything goes
+ *    through the action menu.
+ *  • "Add New Purchase" — a full-form page (module tabs hide while open),
+ *    POS-terminal style:
+ *      – LEFT column — "Vendor / Suppliers Detail" (vertical stack):
+ *        fiscal year (running year + finance-enabled years), AD date with
+ *        Miti (BS) bidirectional auto-sync, vendor (searchable, with a
+ *        separate "+" add button), invoice no., payment mode (searchable,
+ *        starts blank — Credit, Cash, Bank, Wallet, ledgers), payment
+ *        status, store that received the goods, Contract (MOU) — a direct
+ *        blank field, not a toggle.
+ *      – LEFT column, below — "Items Description": every added item with
+ *        VAT + the overall discount box (Rs or %).
+ *      – RIGHT column, full width — "Purchase Items": sn, item (type to
+ *        search), qty, auto unit, unit cost, VAT 13% toggle, discount
+ *        (amount or %). Enter/Tab on a line opens the next line; empty
+ *        open lines never block saving.
+ *      – RIGHT column, below — "Billing Summary": totals, department /
+ *        branch (optional — when filled the purchase auto-posts a
+ *        voucher), amount in words, note, drag & drop attachment (≤ 1 MB)
+ *        and one row of Hold / View Hold / Save / Save + New.
+ *  • Bill numbers follow "PU-{fiscal year}-{seq}" (e.g. PU-83/84-01),
+ *    continuing within the fiscal year.
  *  • After every successful save a print popup ALWAYS appears with two
- *    print options: Normal Print (80mm slip) and Detailed Print (A4/A5
- *    full-page bill with amount-in-words and signature lines).
+ *    print options: Normal Print (80mm slip) and Detailed Print (A4/A5).
  */
 
 import { toast } from 'sonner'
@@ -34,7 +42,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Switch } from '@/components/ui/switch'
 import { formatNPR, cn } from '@/lib/utils'
 import { adToBS, bsToAD, getBsMonthDays } from '@/lib/nepali-calendar'
 import {
@@ -56,13 +63,14 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   Search, Plus, X, MoreHorizontal, Eye, Printer, Trash2, ArrowLeft, ReceiptText,
   ShoppingCart, CalendarDays, Wallet, FileWarning, MinusCircle, PackagePlus, CheckCircle2,
-  PauseCircle, FolderOpen, Paperclip, FileSignature, Save, FilePlus2,
+  PauseCircle, FolderOpen, Paperclip, FileSignature, Save, FilePlus2, Pencil, Upload,
 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 import {
   SortProvider, SortHeader, useTableSort, sortRows,
   usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
 } from './inventory-table'
+import { SearchableSelect } from '@/components/shared/searchable-select'
 import { printHtml } from '@/lib/print'
 import {
   buildPurchaseBillNormalHtml, buildPurchaseBillDetailedHtml, amountInWords,
@@ -113,9 +121,12 @@ interface PurchaseBill {
   paymentStatus: string
   paymentMethod: string | null
   receivedBy: string | null
+  store?: string | null
+  department?: string | null
   notes: string | null
   status: string
   withContract?: boolean
+  contractId?: string | null
   attachment?: { name: string; type: string | null; size: number | null } | null
   createdAt: string
   lines: PurchaseBillLine[]
@@ -129,6 +140,8 @@ interface InventoryItemRef {
   unit: string
   currentStock: number
   unitCost: number
+  location?: string | null
+  active?: boolean
 }
 
 interface VendorRef {
@@ -158,6 +171,22 @@ interface VendorContractRef {
   lines: { id: string; inventoryItemId: string; itemName: string; unit: string | null; rate: number }[]
 }
 
+interface DepartmentRef {
+  id: string
+  name: string
+  code: string
+  active: boolean
+}
+
+interface PeriodRef {
+  id: string
+  period: string
+  periodType: string
+  status: string
+  startDate: string
+  endDate: string
+}
+
 const PAYMENT_STATUSES = ['paid', 'unpaid', 'partial'] as const
 
 const PAYMENT_BADGE: Record<string, string> = {
@@ -165,6 +194,9 @@ const PAYMENT_BADGE: Record<string, string> = {
   unpaid: 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300',
   partial: 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300',
 }
+
+// Payment mode ordering — Credit first, then Cash, Bank, Wallet, ledgers
+const PAY_KIND_RANK: Record<string, number> = { credit: 0, cash: 1, bank: 2, wallet: 3, ledger: 4 }
 
 // ── Nepali fiscal year / Miti (BS) helpers ───────────────────
 const pad2 = (v: number) => String(v).padStart(2, '0')
@@ -175,15 +207,6 @@ function fiscalYearOf(date: Date): string {
   const startYear = bs.month >= 4 ? bs.year : bs.year - 1
   return `${startYear}/${pad2((startYear + 1) % 100)}`
 }
-
-const FY_OPTIONS: string[] = (() => {
-  const currentStart = parseInt(fiscalYearOf(new Date()).split('/')[0], 10)
-  const opts: string[] = []
-  for (let y = currentStart - 4; y <= currentStart + 2; y++) {
-    opts.push(`${y}/${pad2((y + 1) % 100)}`)
-  }
-  return opts
-})()
 
 const todayISO = () => new Date().toISOString().slice(0, 10)
 
@@ -233,8 +256,8 @@ interface PurchaseFormState {
   invoiceNumber: string
   paymentMode: string
   paymentStatus: string
-  receivedBy: string
-  withContract: boolean
+  store: string
+  department: string
   contractId: string
   overallDiscountType: 'amount' | 'percent'
   overallDiscountValue: number
@@ -261,10 +284,10 @@ function freshForm(keep?: Partial<PurchaseFormState>): PurchaseFormState {
     mitiBS: adToMitiString(today),
     vendorId: '',
     invoiceNumber: '',
-    paymentMode: 'Cash',
+    paymentMode: '', // always blank — filled manually on every entry
     paymentStatus: 'paid',
-    receivedBy: '',
-    withContract: false,
+    store: '',
+    department: '',
     contractId: '',
     overallDiscountType: 'amount',
     overallDiscountValue: 0,
@@ -276,6 +299,7 @@ function freshForm(keep?: Partial<PurchaseFormState>): PurchaseFormState {
 }
 
 const EMPTY_NEW_ITEM = { name: '', category: '', unit: 'pcs', unitCost: 0 }
+const EMPTY_NEW_VENDOR = { name: '', category: '', phone: '' }
 
 const VAT_RATE = 0.13
 const MAX_ATTACHMENT_BYTES = 1024 * 1024 // 1 MB
@@ -286,6 +310,11 @@ interface PurchaseHold {
   savedAt: string
   label: string
   form: PurchaseFormState
+}
+
+/** Bill returned by GET /api/inventory/purchase-bills/[id] (edit loading). */
+interface EditableBill extends PurchaseBill {
+  attachment?: { name: string; type: string | null; size: number | null; data?: string } | null
 }
 
 // ── Print data assembly ─────────────────────────────────────
@@ -308,6 +337,8 @@ function toPrintData(
     mitiBS: bill.mitiBS ?? null,
     fiscalYear: bill.fiscalYear ?? null,
     receivedBy: bill.receivedBy,
+    store: bill.store ?? null,
+    department: bill.department ?? null,
     paymentStatus: bill.paymentStatus,
     paymentMethod: bill.paymentMethod,
     notes: bill.notes,
@@ -330,12 +361,50 @@ function toPrintData(
   }
 }
 
-/** Open a base64 data URL in a new tab (via blob — direct data: navigation is blocked). */
-async function openDataUrl(data: string) {
-  const res = await fetch(data)
-  const blob = await res.blob()
+/** Open a base64 data URL in a new tab — decodes to a Blob directly (fetch
+ *  on data: URLs is blocked in several browsers) with an anchor fallback
+ *  when the popup is blocked. */
+function openDataUrl(data: string) {
+  try {
+    const comma = data.indexOf(',')
+    if (!data.startsWith('data:') || comma < 0) throw new Error('bad data url')
+    const mime = (/data:([^;]+)/.exec(data.slice(0, comma))?.[1]) || 'application/octet-stream'
+    const b64 = data.slice(comma + 1)
+    const bin = atob(b64)
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    const blob = new Blob([bytes], { type: mime })
+    const url = URL.createObjectURL(blob)
+    const win = window.open(url, '_blank')
+    if (!win) {
+      const a = document.createElement('a')
+      a.href = url
+      a.target = '_blank'
+      a.rel = 'noopener'
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  } catch {
+    toast.error('Could not open the file')
+  }
+}
+
+/** Open a full HTML document (the detailed bill page) in a new tab. */
+function openHtmlInNewTab(html: string) {
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
   const url = URL.createObjectURL(blob)
-  window.open(url, '_blank')
+  const win = window.open(url, '_blank')
+  if (!win) {
+    const a = document.createElement('a')
+    a.href = url
+    a.target = '_blank'
+    a.rel = 'noopener'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  }
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
@@ -351,6 +420,11 @@ export function PurchaseSheetView() {
   // list | form (full-form "Add New Purchase" page — module tabs hide)
   const [mode, setMode] = useState<'list' | 'form'>('list')
 
+  // Edit mode — the bill being edited (null = create)
+  const [editId, setEditId] = useState<string | null>(null)
+  const [editNumber, setEditNumber] = useState<string | null>(null)
+  const [attachmentTouched, setAttachmentTouched] = useState(false)
+
   // Tell the module shell to hide its sub-tabs while the form is open
   useEffect(() => {
     setPurchaseFormOpen(mode === 'form')
@@ -365,7 +439,6 @@ export function PurchaseSheetView() {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
 
-  const [viewBill, setViewBill] = useState<PurchaseBill | null>(null)
   const [printBill, setPrintBill] = useState<PurchaseBill | null>(null)
   const [printFromSave, setPrintFromSave] = useState(false)
   const [deleteBill, setDeleteBill] = useState<PurchaseBill | null>(null)
@@ -375,10 +448,11 @@ export function PurchaseSheetView() {
   const [formTouched, setFormTouched] = useState(false)
   const [newItemOpen, setNewItemOpen] = useState(false)
   const [newItem, setNewItem] = useState(EMPTY_NEW_ITEM)
-  const [payModeOpen, setPayModeOpen] = useState(false)
-  const [newPayMode, setNewPayMode] = useState({ name: '', kind: 'ledger' })
+  const [vendorOpen, setVendorOpen] = useState(false)
+  const [newVendor, setNewVendor] = useState(EMPTY_NEW_VENDOR)
   const [holdsOpen, setHoldsOpen] = useState(false)
   const [holds, setHolds] = useState<PurchaseHold[]>([])
+  const [dragOver, setDragOver] = useState(false)
   const saveActionRef = useRef<'save' | 'new'>('save')
 
   // Load held drafts from localStorage
@@ -416,15 +490,47 @@ export function PurchaseSheetView() {
     enabled: mode === 'form',
   })
 
+  const { data: departmentsData } = useQuery({
+    queryKey: ['departments', pid],
+    queryFn: () => apiFetch<{ departments: DepartmentRef[] }>('/api/departments'),
+    enabled: mode === 'form',
+  })
+
+  // Open accounting periods from the finance module — the fiscal years
+  // enabled there are selectable on the bill (falls back to just the
+  // running year when unavailable)
+  const { data: periodsData } = useQuery({
+    queryKey: ['accounting-periods-open', pid],
+    queryFn: () => apiFetch<{ periods: PeriodRef[] }>('/api/periods?status=open'),
+    enabled: mode === 'form',
+    retry: false,
+  })
+
   const bills = useMemo(() => data?.bills ?? [], [data])
   const vendors = useMemo(() => (vendorsData?.vendors ?? []).filter((v) => v.status === 'active'), [vendorsData])
   const inventoryItems = useMemo(() => (inventoryData?.items ?? []).filter((i) => i.active), [inventoryData])
   const itemCategories = useMemo(() => inventoryData?.categories ?? [], [inventoryData])
-  const paymentModes = useMemo(() => payModesData?.modes ?? [], [payModesData])
+  const paymentModes = useMemo(
+    () => [...(payModesData?.modes ?? [])].sort((a, b) =>
+      (PAY_KIND_RANK[a.kind] ?? 9) - (PAY_KIND_RANK[b.kind] ?? 9) || a.name.localeCompare(b.name)),
+    [payModesData],
+  )
+  const departments = useMemo(
+    () => (departmentsData?.departments ?? []).filter((d) => d.active),
+    [departmentsData],
+  )
   const activeContracts = useMemo(
     () => (contractsData?.contracts ?? []).filter((c) => c.status === 'active' && c.vendorId === form.vendorId),
     [contractsData, form.vendorId],
   )
+  const storeOptions = useMemo(() => {
+    const set = new Set<string>()
+    for (const i of inventoryItems) {
+      const loc = (i.location ?? '').trim()
+      if (loc) set.add(loc)
+    }
+    return [...set].sort()
+  }, [inventoryItems])
 
   const itemById = useMemo(() => {
     const m = new Map<string, InventoryItemRef>()
@@ -432,14 +538,28 @@ export function PurchaseSheetView() {
     return m
   }, [inventoryItems])
 
+  /** Fiscal-year options — the running year plus the years enabled by the
+   *  finance module's open accounting periods (and the bill's own FY when
+   *  editing an older entry). */
+  const fyOptions = useMemo(() => {
+    const set = new Set<string>([fiscalYearOf(new Date())])
+    for (const p of periodsData?.periods ?? []) {
+      if (p.status !== 'open') continue
+      const d = new Date(p.startDate)
+      if (!Number.isNaN(d.getTime())) set.add(fiscalYearOf(d))
+    }
+    if (form.fiscalYear) set.add(form.fiscalYear)
+    return [...set].sort().reverse()
+  }, [periodsData, form.fiscalYear])
+
   /** Contract (MOU) rate map for the selected contract */
   const contractRates = useMemo(() => {
     const m = new Map<string, number>()
-    if (!form.withContract || !form.contractId) return m
+    if (!form.contractId) return m
     const c = (contractsData?.contracts ?? []).find((x) => x.id === form.contractId)
     c?.lines.forEach((l) => m.set(l.inventoryItemId, l.rate))
     return m
-  }, [contractsData, form.withContract, form.contractId])
+  }, [contractsData, form.contractId])
 
   // ── List: filter → sort → paginate (all connected) ──
   const filterKey = `${searchQuery}|${filterVendor}|${filterPayment}|${dateFrom}|${dateTo}`
@@ -494,46 +614,59 @@ export function PurchaseSheetView() {
 
   // ── Mutations ──
   const saveMutation = useMutation({
-    mutationFn: async (body: PurchaseFormState) => apiFetch<{ bill: PurchaseBill }>('/api/inventory/purchase-bills', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    mutationFn: async (body: PurchaseFormState) => {
+      const filledLines = body.lines.filter((l) => l.inventoryItemId)
+      const payload = {
         vendorId: body.vendorId,
         invoiceNumber: body.invoiceNumber,
         billDate: body.billDate,
         mitiBS: body.mitiBS,
         fiscalYear: body.fiscalYear,
-        receivedBy: body.receivedBy,
         paymentStatus: body.paymentStatus,
         paymentMode: body.paymentMode,
-        withContract: body.withContract,
-        contractId: body.withContract ? body.contractId : null,
+        store: body.store,
+        department: body.department,
+        withContract: !!body.contractId,
+        contractId: body.contractId || null,
         overallDiscountType: body.overallDiscountType,
         overallDiscountValue: body.overallDiscountValue,
         notes: body.notes,
-        attachment: body.attachment,
-        lines: body.lines
-          .filter((l) => l.inventoryItemId)
-          .map((l) => ({
-            inventoryItemId: l.inventoryItemId,
-            quantity: l.quantity,
-            unitCost: l.unitCost,
-            vatEnabled: l.vatEnabled,
-            discountType: l.discountType,
-            discountValue: l.discountValue,
-          })),
-      }),
-    }),
+        // while editing, the attachment is only sent when the user changed it
+        ...(editId && !attachmentTouched ? {} : { attachment: body.attachment }),
+        lines: filledLines.map((l) => ({
+          inventoryItemId: l.inventoryItemId,
+          quantity: l.quantity,
+          unitCost: l.unitCost,
+          vatEnabled: l.vatEnabled,
+          discountType: l.discountType,
+          discountValue: l.discountValue,
+        })),
+      }
+      return apiFetch<{ bill: PurchaseBill }>(
+        editId ? `/api/inventory/purchase-bills/${editId}` : '/api/inventory/purchase-bills',
+        {
+          method: editId ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      )
+    },
     onSuccess: ({ bill }) => {
       void queryClient.invalidateQueries({ queryKey: ['purchase-bills', pid] })
       void queryClient.invalidateQueries({ queryKey: ['inventory', pid] })
       void queryClient.invalidateQueries({ queryKey: ['stock-movements', pid] })
       void queryClient.invalidateQueries({ queryKey: ['vendors', pid] })
-      toast.success(`Purchase ${bill.billNumber} saved`)
+      const wasEdit = !!editId
+      toast.success(wasEdit
+        ? `Purchase ${bill.billNumber} updated — stock recalculated`
+        : `Purchase ${bill.billNumber} saved`)
       const action = saveActionRef.current
+      setEditId(null)
+      setEditNumber(null)
+      setAttachmentTouched(false)
       if (action === 'new') {
-        // stay on the form, ready for the next bill (vendor / payment mode kept)
-        setForm(freshForm({ vendorId: form.vendorId, paymentMode: form.paymentMode }))
+        // stay on the form, ready for the next bill (vendor / store kept)
+        setForm(freshForm({ vendorId: form.vendorId, store: form.store, department: form.department }))
       } else {
         setForm(freshForm())
         setMode('list')
@@ -572,7 +705,7 @@ export function PurchaseSheetView() {
         minStock: 0,
         maxStock: 0,
         supplier: vendors.find((v) => v.id === form.vendorId)?.name ?? '',
-        location: '',
+        location: form.store || '',
         barcode: '',
         active: true,
       }),
@@ -594,20 +727,25 @@ export function PurchaseSheetView() {
     onError: (err: Error) => toast.error(err.message || 'Failed to create item'),
   })
 
-  const createPayModeMutation = useMutation({
-    mutationFn: async () => apiFetch<{ mode: PaymentModeRef }>('/api/payment-modes', {
+  const createVendorMutation = useMutation({
+    mutationFn: async () => apiFetch<VendorRef>('/api/vendors', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: newPayMode.name.trim(), kind: newPayMode.kind }),
+      body: JSON.stringify({
+        name: newVendor.name.trim(),
+        category: newVendor.category.trim(),
+        phone: newVendor.phone.trim(),
+        status: 'active',
+      }),
     }),
-    onSuccess: ({ mode: m }) => {
-      void queryClient.invalidateQueries({ queryKey: ['payment-modes', pid] })
-      toast.success(`Payment mode "${m.name}" added`)
-      setForm((f) => ({ ...f, paymentMode: m.name }))
-      setNewPayMode({ name: '', kind: 'ledger' })
-      setPayModeOpen(false)
+    onSuccess: (vendor) => {
+      void queryClient.invalidateQueries({ queryKey: ['vendors', pid] })
+      toast.success(`Vendor "${vendor.name}" added`)
+      setForm((f) => ({ ...f, vendorId: vendor.id, contractId: '' }))
+      setNewVendor(EMPTY_NEW_VENDOR)
+      setVendorOpen(false)
     },
-    onError: (err: Error) => toast.error(err.message || 'Failed to add payment mode'),
+    onError: (err: Error) => toast.error(err.message || 'Failed to add vendor'),
   })
 
   // ── Form: line helpers ──
@@ -623,17 +761,14 @@ export function PurchaseSheetView() {
   const onItemChange = (idx: number, itemId: string) => {
     const item = itemById.get(itemId)
     let unitCost = item?.unitCost ?? 0
-    // With Contract (MOU): the fixed rate wins over the default unit cost
+    // Contract (MOU): the fixed rate wins over the default unit cost
     const mouRate = contractRates.get(itemId)
-    if (form.withContract && mouRate != null) unitCost = mouRate
+    if (mouRate != null) unitCost = mouRate
     updateLine(idx, { inventoryItemId: itemId, unitCost })
   }
 
   const onVendorChange = (vendorId: string) =>
     setForm((f) => ({ ...f, vendorId, contractId: '' })) // contracts are vendor-scoped
-
-  const onContractToggle = (withContract: boolean) =>
-    setForm((f) => ({ ...f, withContract, contractId: withContract ? f.contractId : '' }))
 
   const onContractChange = (contractId: string) => {
     const c = (contractsData?.contracts ?? []).find((x) => x.id === contractId)
@@ -680,28 +815,81 @@ export function PurchaseSheetView() {
   )
   const grandTotal = Math.max(0, nonTaxable + taxable + vatAmount - overallDiscount)
 
-  // ── Form: validation ──
+  // ── Form: validation (empty open entry lines never block saving) ──
+  const filledLines = useMemo(() => form.lines.filter((l) => l.inventoryItemId), [form.lines])
   const formVendorMissing = !form.vendorId
   const formInvoiceMissing = !form.invoiceNumber.trim()
   const formModeMissing = !form.paymentMode
   const formFyMissing = !form.fiscalYear
   const formDateMissing = !form.billDate
   const formMitiInvalid = mitiInvalid
-  const formLinesInvalid = form.lines.length === 0 || form.lines.some((l) =>
-    !l.inventoryItemId || (Number(l.quantity) || 0) <= 0 || (Number(l.unitCost) || 0) < 0)
+  const formLinesInvalid = filledLines.length === 0 || filledLines.some((l) =>
+    (Number(l.quantity) || 0) <= 0 || (Number(l.unitCost) || 0) < 0)
   const formValid = !formVendorMissing && !formInvoiceMissing && !formModeMissing
     && !formFyMissing && !formDateMissing && !formMitiInvalid && !formLinesInvalid
 
   const startNewPurchase = () => {
     setForm(freshForm())
     setFormTouched(false)
+    setEditId(null)
+    setEditNumber(null)
+    setAttachmentTouched(false)
     setMode('form')
   }
 
+  /** Load an existing bill into the form for editing. */
+  const loadBillForEdit = async (id: string) => {
+    try {
+      const { bill } = await apiFetch<{ bill: EditableBill }>(`/api/inventory/purchase-bills/${id}`)
+      setForm({
+        fiscalYear: bill.fiscalYear || fiscalYearOf(new Date()),
+        billDate: bill.billDate.slice(0, 10),
+        mitiBS: bill.mitiBS ?? '',
+        vendorId: bill.vendorId,
+        invoiceNumber: bill.invoiceNumber ?? '',
+        paymentMode: bill.paymentMethod ?? '',
+        paymentStatus: bill.paymentStatus,
+        store: bill.store ?? '',
+        department: bill.department ?? '',
+        contractId: bill.contractId ?? '',
+        overallDiscountType: bill.discountType === 'percent' ? 'percent' : 'amount',
+        overallDiscountValue: bill.discountValue ?? 0,
+        notes: bill.notes ?? '',
+        lines: bill.lines.length > 0
+          ? bill.lines.map((l) => ({
+              key: `l${++LINE_SEQ}`,
+              inventoryItemId: l.inventoryItemId ?? '',
+              quantity: l.quantity,
+              unitCost: l.unitCost,
+              vatEnabled: l.vatEnabled,
+              discountType: l.discountType === 'percent' ? 'percent' : 'amount',
+              discountValue: l.discountValue ?? 0,
+            }))
+          : [newLine()],
+        attachment: bill.attachment?.data
+          ? {
+              name: bill.attachment.name,
+              type: bill.attachment.type ?? 'application/octet-stream',
+              size: bill.attachment.size ?? 0,
+              data: bill.attachment.data,
+            }
+          : null,
+      })
+      setEditId(id)
+      setEditNumber(bill.billNumber)
+      setAttachmentTouched(false)
+      setFormTouched(false)
+      setMode('form')
+    } catch (err) {
+      toast.error((err as Error).message || 'Could not load the purchase bill for editing')
+    }
+  }
+
   const submitPurchase = useCallback((action: 'save' | 'new') => {
+    if (saveMutation.isPending) return
     setFormTouched(true)
     if (!formValid) {
-      toast.error('Please complete the required bill details and item lines (qty > 0)')
+      toast.error('Please complete the required bill details and at least one item line (qty > 0)')
       return
     }
     saveActionRef.current = action
@@ -719,6 +907,10 @@ export function PurchaseSheetView() {
   }
 
   const holdPurchase = useCallback(() => {
+    if (editId) {
+      toast.error('Holding is for new entries — use Update to save your changes')
+      return
+    }
     const hasAny = form.lines.some((l) => l.inventoryItemId)
     if (!hasAny) {
       toast.error('Nothing to hold — add at least one item line')
@@ -735,10 +927,11 @@ export function PurchaseSheetView() {
     setForm(freshForm())
     setFormTouched(false)
     toast.success('Purchase held — resume it any time from "View Hold"')
-  }, [form, holds, vendors])
+  }, [form, holds, vendors, editId])
 
   const resumeHold = (hold: PurchaseHold) => {
-    setForm(hold.form)
+    // merge over a fresh form so older holds (missing newer fields) work
+    setForm({ ...freshForm(), ...hold.form })
     setFormTouched(false)
     setMode('form')
     setHoldsOpen(false)
@@ -751,7 +944,7 @@ export function PurchaseSheetView() {
   useEffect(() => {
     if (mode !== 'form') return
     const handler = (e: KeyboardEvent) => {
-      if (newItemOpen || payModeOpen || holdsOpen) return
+      if (newItemOpen || vendorOpen || holdsOpen) return
       if (e.altKey && !e.ctrlKey && !e.shiftKey) {
         if (e.key === 'h' || e.key === 'H') { e.preventDefault(); holdPurchase() }
         else if (e.key === 'v' || e.key === 'V') { e.preventDefault(); setHoldsOpen(true) }
@@ -762,7 +955,7 @@ export function PurchaseSheetView() {
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [mode, newItemOpen, payModeOpen, holdsOpen, holdPurchase, submitPurchase])
+  }, [mode, newItemOpen, vendorOpen, holdsOpen, holdPurchase, submitPurchase])
 
   // ── Form: keyboard line navigation (Enter / Tab → next field / new line) ──
   const focusLineField = (idx: number, field: 'qty' | 'cost' | 'discount') => {
@@ -804,7 +997,7 @@ export function PurchaseSheetView() {
     }
   }
 
-  // ── Form: attachment (≤ 1 MB) ──
+  // ── Form: attachment (≤ 1 MB, click or drag & drop) ──
   const onAttachmentSelected = (file: File | null) => {
     if (!file) return
     if (file.size > MAX_ATTACHMENT_BYTES) {
@@ -822,9 +1015,15 @@ export function PurchaseSheetView() {
           data: String(reader.result),
         },
       }))
+      setAttachmentTouched(true)
     }
     reader.onerror = () => toast.error('Could not read the file')
     reader.readAsDataURL(file)
+  }
+
+  const removeAttachment = () => {
+    setForm((f) => ({ ...f, attachment: null }))
+    setAttachmentTouched(true)
   }
 
   const viewBillAttachment = async (billId: string) => {
@@ -836,7 +1035,7 @@ export function PurchaseSheetView() {
         toast.error('This bill has no attachment file')
         return
       }
-      await openDataUrl(bill.attachment.data)
+      openDataUrl(bill.attachment.data)
     } catch (err) {
       toast.error((err as Error).message || 'Could not open attachment')
     }
@@ -855,6 +1054,56 @@ export function PurchaseSheetView() {
     if (!ok) toast.error('Could not open the print dialog')
   }
 
+  /** View — the fully detailed bill page opens in a NEW TAB (A4 layout). */
+  const viewBillDetailed = (bill: PurchaseBill) => {
+    const data = toPrintData(bill, {
+      name: activeProperty?.name ?? 'Hotel',
+      address: [activeProperty?.address, activeProperty?.city].filter(Boolean).join(', ') || null,
+      phone: activeProperty?.phone ?? null,
+    })
+    openHtmlInNewTab(buildPurchaseBillDetailedHtml(data, 'a4'))
+  }
+
+  // ── Shared option lists for the searchable dropdowns ──
+  const vendorOptions = useMemo(
+    () => vendors.map((v) => ({ value: v.id, label: v.name, hint: v.category || undefined })),
+    [vendors],
+  )
+  const payModeOptions = useMemo(
+    () => paymentModes.map((m) => ({
+      value: m.name,
+      label: m.name,
+      hint: m.kind === 'ledger' && !m.isSystem ? 'ledger' : undefined,
+      keywords: [m.kind],
+    })),
+    [paymentModes],
+  )
+  const storeOptionList = useMemo(
+    () => storeOptions.map((s) => ({ value: s, label: s })),
+    [storeOptions],
+  )
+  const departmentOptions = useMemo(
+    () => departments.map((d) => ({ value: d.name, label: d.name, hint: d.code || undefined })),
+    [departments],
+  )
+  const contractOptions = useMemo(
+    () => activeContracts.map((c) => ({
+      value: c.id,
+      label: c.title,
+      hint: `${c.lines.length} rates`,
+    })),
+    [activeContracts],
+  )
+  const itemOptions = useMemo(
+    () => inventoryItems.map((i) => ({
+      value: i.id,
+      label: i.name,
+      hint: `${i.category} · ${i.currentStock} ${i.unit}`,
+      keywords: [i.category, i.unit ?? ''],
+    })),
+    [inventoryItems],
+  )
+
   // ═════════════════════════════════════════════════════════
   // "ADD NEW PURCHASE" — the full form page (module tabs hidden)
   // ═════════════════════════════════════════════════════════
@@ -868,8 +1117,15 @@ export function PurchaseSheetView() {
               <ArrowLeft className="size-3.5" /> Purchase Sheet
             </Button>
             <div>
-              <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Add New Purchase</h1>
-              <p className="text-xs text-muted-foreground">Record goods received directly from a vendor — stock is added instantly, no purchase order needed</p>
+              <h1 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+                {editId ? 'Edit Purchase' : 'Add New Purchase'}
+                {editNumber && <Badge variant="outline" className="font-mono text-[11px]">{editNumber}</Badge>}
+              </h1>
+              <p className="text-xs text-muted-foreground">
+                {editId
+                  ? 'Update the bill — stock and ledger movements are recalculated'
+                  : 'Record goods received directly from a vendor — stock is added instantly, no purchase order needed'}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
@@ -884,63 +1140,72 @@ export function PurchaseSheetView() {
         </div>
 
         <div className="grid gap-2 lg:grid-cols-3">
-          {/* ── Left: bill details + items + description ── */}
-          <div className="space-y-2 lg:col-span-2">
-            {/* ── Bill Details ── */}
+          {/* ── LEFT: vendor / suppliers detail (vertical) + items description ── */}
+          <div className="space-y-2">
+            {/* ── Vendor / Suppliers Detail (vertical stack, POS-terminal style) ── */}
             <Card className="p-3">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bill Details</h3>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor / Suppliers Detail</h3>
+              <div className="space-y-3">
                 <div className="space-y-1.5">
-                  <Label>Fiscal Year *</Label>
+                  <Label>Fiscal Year <span className="text-[10px] font-normal text-muted-foreground">(running / finance-enabled) *</span></Label>
                   <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
                     <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Fiscal year">
                       <SelectValue placeholder="Select fiscal year" />
                     </SelectTrigger>
                     <SelectContent>
-                      {FY_OPTIONS.map((fy) => (
+                      {fyOptions.map((fy) => (
                         <SelectItem key={fy} value={fy} className="text-xs">{fy}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                   {formTouched && formFyMissing && <FieldError>Fiscal year is required</FieldError>}
                 </div>
-                <div className="space-y-1.5">
-                  <Label>Date (AD) <span className="text-[10px] font-normal text-muted-foreground">(Actual Bill Date) *</span></Label>
-                  <Input
-                    type="date"
-                    className="h-8 text-xs"
-                    value={form.billDate}
-                    onChange={(e) => onBillDateChange(e.target.value)}
-                  />
-                  {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Miti (BS) <span className="text-[10px] font-normal text-muted-foreground">(auto-syncs with AD)</span></Label>
-                  <Input
-                    placeholder="2083-09-15"
-                    className={cn('h-8 text-xs', mitiInvalid && 'border-red-400 focus-visible:ring-red-400')}
-                    value={form.mitiBS}
-                    onChange={(e) => onMitiChange(e.target.value)}
-                    aria-label="Miti in Bikram Sambat"
-                  />
-                  {mitiInvalid && <FieldError>Enter a valid BS date (e.g., 2083-09-15)</FieldError>}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1.5">
+                    <Label>Date (AD) <span className="text-[10px] font-normal text-muted-foreground">*</span></Label>
+                    <Input
+                      type="date"
+                      className="h-8 text-xs"
+                      value={form.billDate}
+                      onChange={(e) => onBillDateChange(e.target.value)}
+                    />
+                    {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Miti (BS)</Label>
+                    <Input
+                      placeholder="2083-09-15"
+                      className={cn('h-8 text-xs', mitiInvalid && 'border-red-400 focus-visible:ring-red-400')}
+                      value={form.mitiBS}
+                      onChange={(e) => onMitiChange(e.target.value)}
+                      aria-label="Miti in Bikram Sambat"
+                    />
+                    {mitiInvalid && <FieldError>Valid BS date</FieldError>}
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Vendor / Suppliers *</Label>
-                  <Select value={form.vendorId} onValueChange={onVendorChange}>
-                    <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Select vendor">
-                      <SelectValue placeholder="Select vendor" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {vendors.length === 0 ? (
-                        <div className="px-3 py-2 text-xs text-muted-foreground">No active vendors — add one in the Vendors tab</div>
-                      ) : vendors.map((v) => (
-                        <SelectItem key={v.id} value={v.id} className="text-xs">
-                          {v.name} <span className="text-muted-foreground">· {v.category}</span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="flex items-center gap-1.5">
+                    <SearchableSelect
+                      className="flex-1"
+                      triggerClassName="flex-1"
+                      options={vendorOptions}
+                      value={form.vendorId}
+                      onValueChange={onVendorChange}
+                      placeholder="Type to find a vendor…"
+                      searchPlaceholder="Search vendor by name / category…"
+                      emptyText="No active vendors — add one with +"
+                      aria-label="Select vendor"
+                    />
+                    <Button
+                      type="button" variant="outline" size="icon" className="size-8 shrink-0"
+                      onClick={() => setVendorOpen(true)}
+                      aria-label="Add new vendor"
+                      title="Add new vendor"
+                    >
+                      <Plus className="size-4" />
+                    </Button>
+                  </div>
                   {formTouched && formVendorMissing && <FieldError>Vendor is required</FieldError>}
                 </div>
                 <div className="space-y-1.5">
@@ -955,31 +1220,15 @@ export function PurchaseSheetView() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>Payment Mode *</Label>
-                  <div className="flex items-center gap-1.5">
-                    <Select value={form.paymentMode} onValueChange={(v) => setForm((f) => ({ ...f, paymentMode: v }))}>
-                      <SelectTrigger size="sm" className="h-8 flex-1 text-xs" aria-label="Payment mode">
-                        <SelectValue placeholder="Select mode" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {paymentModes.length === 0 ? (
-                          <div className="px-3 py-2 text-xs text-muted-foreground">Loading modes…</div>
-                        ) : paymentModes.map((m) => (
-                          <SelectItem key={m.id} value={m.name} className="text-xs">
-                            {m.name}
-                            {m.kind === 'ledger' && !m.isSystem && <span className="ml-1 text-muted-foreground">(ledger)</span>}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Button
-                      type="button" variant="outline" size="icon" className="size-8 shrink-0"
-                      onClick={() => setPayModeOpen(true)}
-                      aria-label="Add new payment mode"
-                      title="Add new payment mode / ledger"
-                    >
-                      <Plus className="size-4" />
-                    </Button>
-                  </div>
+                  <SearchableSelect
+                    options={payModeOptions}
+                    value={form.paymentMode}
+                    onValueChange={(v) => setForm((f) => ({ ...f, paymentMode: v }))}
+                    placeholder="Select mode — Credit, Cash, Bank…"
+                    searchPlaceholder="Search payment mode…"
+                    emptyText="No payment modes found"
+                    aria-label="Payment mode"
+                  />
                   {formTouched && formModeMissing && <FieldError>Payment mode is required</FieldError>}
                 </div>
                 <div className="space-y-1.5">
@@ -994,55 +1243,129 @@ export function PurchaseSheetView() {
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Received By</Label>
-                  <Input
-                    placeholder="Staff name"
-                    className="h-8 text-xs"
-                    value={form.receivedBy}
-                    onChange={(e) => setForm((f) => ({ ...f, receivedBy: e.target.value }))}
+                  <Label>Store <span className="text-[10px] font-normal text-muted-foreground">(which store received the goods)</span></Label>
+                  <SearchableSelect
+                    options={storeOptionList}
+                    value={form.store}
+                    onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
+                    placeholder="Type or pick a store…"
+                    searchPlaceholder="Search store…"
+                    emptyText="No stores yet — type a name and press Use"
+                    allowFreeText
+                    allowClear
+                    aria-label="Store that received the items"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>With Contract <span className="text-[10px] font-normal text-muted-foreground">(fixed MOU rates)</span></Label>
-                  <div className="flex h-8 items-center gap-2">
-                    <Switch
-                      checked={form.withContract}
-                      onCheckedChange={onContractToggle}
-                      aria-label="Toggle contract (MOU) rates"
-                    />
-                    <span className="text-[11px] text-muted-foreground">
-                      {form.withContract ? 'Rates auto-filled from contract' : 'Manual rates'}
-                    </span>
-                  </div>
+                  <Label>Contract (MOU) <span className="text-[10px] font-normal text-muted-foreground">(fixed rates)</span></Label>
+                  <SearchableSelect
+                    options={contractOptions}
+                    value={form.contractId}
+                    onValueChange={onContractChange}
+                    placeholder={form.vendorId
+                      ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates · pick to auto-fill')
+                      : 'Select a vendor first'}
+                    searchPlaceholder="Search contract…"
+                    emptyText="No active contracts for this vendor"
+                    allowClear
+                    disabled={!form.vendorId}
+                    aria-label="Contract (MOU) for fixed rates"
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Leave blank for manual rates — selecting a contract auto-fills item rates from it.
+                  </p>
                 </div>
-                {form.withContract && (
-                  <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
-                    <Label>Contract (MOU) <span className="text-[10px] font-normal text-muted-foreground">— active contracts for this vendor</span></Label>
-                    <Select value={form.contractId} onValueChange={onContractChange}>
-                      <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Select contract">
-                        <SelectValue placeholder={activeContracts.length === 0 ? 'No active contracts for this vendor' : 'Select contract'} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {activeContracts.map((c) => (
-                          <SelectItem key={c.id} value={c.id} className="text-xs">
-                            {c.title} <span className="text-muted-foreground">· {c.lines.length} fixed rates</span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <p className="text-[10px] text-muted-foreground">
-                      When a contract is selected, item rates fill automatically from it. Manage contracts in the
-                      <span className="mx-1 font-medium text-foreground">Contract (MOU)</span> tab.
-                    </p>
-                  </div>
-                )}
               </div>
             </Card>
 
-            {/* ── Items Received ── */}
+            {/* ── Items Description (below vendor detail, before purchase items) ── */}
             <Card className="p-3">
               <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Received</h3>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Description</h3>
+                <Badge variant="secondary" className="text-[11px]">{filledLines.length} item{filledLines.length !== 1 ? 's' : ''}</Badge>
+              </div>
+              {filledLines.length === 0 ? (
+                <p className="rounded-md bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
+                  Items you add in the Purchase Items table appear here with VAT applied
+                </p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {lineComputeds.filter((c) => c.line.inventoryItemId).map((c, i) => {
+                    const item = itemById.get(c.line.inventoryItemId)
+                    const vatAmt = c.line.vatEnabled ? c.net * VAT_RATE : 0
+                    const mouRate = contractRates.get(c.line.inventoryItemId)
+                    return (
+                      <li key={c.line.inventoryItemId + i} className="py-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-medium">
+                              <span className="mr-1 text-muted-foreground">{i + 1}.</span>
+                              {item?.name ?? '—'}
+                            </p>
+                            <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
+                              {c.line.quantity} {item?.unit ?? ''} × {formatNPR(c.line.unitCost)}
+                              {c.discount > 0 && <span className="text-red-600">−{formatNPR(c.discount)}</span>}
+                              {c.line.vatEnabled ? (
+                                <span className="rounded-sm border border-cyan-300 bg-cyan-50 px-1 text-[9px] font-semibold text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">VAT 13%</span>
+                              ) : (
+                                <span className="text-muted-foreground">(non-taxable)</span>
+                              )}
+                              {mouRate != null && c.line.unitCost === mouRate && (
+                                <span className="inline-flex items-center gap-0.5 rounded-sm border border-cyan-300 bg-cyan-50 px-1 text-[9px] font-semibold text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+                                  <FileSignature className="size-2.5" /> MOU
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                          <p className="shrink-0 text-right text-xs">
+                            <span className="font-semibold">{formatNPR(c.net)}</span>
+                            {c.line.vatEnabled && (
+                              <span className="block text-[10px] text-muted-foreground">+{formatNPR(vatAmt)} VAT</span>
+                            )}
+                          </p>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+
+              {/* Overall discount (amount or percent) */}
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                <Label className="text-xs">Overall Discount</Label>
+                <ToggleGroup
+                  type="single" value={form.overallDiscountType}
+                  onValueChange={(v) => v && setForm((f) => ({ ...f, overallDiscountType: v as 'amount' | 'percent' }))}
+                  className="gap-1 rounded-lg border border-border p-0.5"
+                  aria-label="Overall discount type"
+                >
+                  <ToggleGroupItem value="amount" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
+                    Rs
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="percent" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
+                    %
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                <Input
+                  type="number" min={0} step={0.01}
+                  className="h-7 w-24 text-xs"
+                  value={form.overallDiscountValue || ''}
+                  onChange={(e) => setForm((f) => ({ ...f, overallDiscountValue: Number(e.target.value) }))}
+                  aria-label="Overall discount value"
+                />
+                {overallDiscount > 0 && (
+                  <span className="text-[11px] text-muted-foreground">= {formatNPR(overallDiscount)}</span>
+                )}
+              </div>
+            </Card>
+          </div>
+
+          {/* ── RIGHT: purchase items (full width) + billing summary ── */}
+          <div className="space-y-2 lg:col-span-2">
+            {/* ── Purchase Items ── */}
+            <Card className="p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Items</h3>
                 <div className="flex items-center gap-2">
                   <Badge variant="secondary" className="text-[11px]">{form.lines.length} line{form.lines.length !== 1 ? 's' : ''}</Badge>
                   <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={addLine}>
@@ -1053,134 +1376,131 @@ export function PurchaseSheetView() {
 
               {/* Desktop table */}
               <div className="hidden sm:block">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-[32px] text-xs">Sn</TableHead>
-                      <TableHead className="text-xs">Items</TableHead>
-                      <TableHead className="w-[80px] text-xs">Quantity</TableHead>
-                      <TableHead className="w-[56px] text-xs">Unit</TableHead>
-                      <TableHead className="w-[92px] text-xs">Unit Cost</TableHead>
-                      <TableHead className="w-[78px] text-center text-xs">VAT 13%</TableHead>
-                      <TableHead className="w-[118px] text-xs">Discount</TableHead>
-                      <TableHead className="w-[96px] text-right text-xs">Amount</TableHead>
-                      <TableHead className="w-[36px]" />
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {form.lines.map((line, idx) => {
-                      const item = itemById.get(line.inventoryItemId)
-                      const computed = lineComputeds[idx]
-                      const mouRate = contractRates.get(line.inventoryItemId)
-                      const isMouRate = form.withContract && mouRate != null && line.unitCost === mouRate
-                      const bad = formTouched && (!line.inventoryItemId || (Number(line.quantity) || 0) <= 0)
-                      return (
-                        <TableRow key={line.key} className={cn(bad && 'bg-red-50/50 dark:bg-red-950/20')}>
-                          <TableCell className="text-xs text-muted-foreground">{idx + 1}</TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1.5">
-                              <Select value={line.inventoryItemId || undefined} onValueChange={(v) => v === '__new__' ? setNewItemOpen(true) : onItemChange(idx, v)}>
-                                <SelectTrigger size="sm" className="h-7 w-full min-w-[150px] text-xs" aria-label={`Item for line ${idx + 1}`}>
-                                  <SelectValue placeholder="Select item…" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="__new__" className="gap-1 font-medium text-cyan-700 dark:text-cyan-400">
-                                    <PackagePlus className="size-3.5" /> Create new item…
-                                  </SelectItem>
-                                  {inventoryItems.map((i) => (
-                                    <SelectItem key={i.id} value={i.id} className="text-xs">
-                                      {i.name} <span className="text-muted-foreground">· {i.category}</span>
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                <div className="max-h-[46vh] overflow-auto rounded-lg border border-border">
+                  <Table className="table-fixed">
+                    <TableHeader className="sticky top-0 z-10 bg-background">
+                      <TableRow>
+                        <TableHead className="w-[32px] text-xs">Sn</TableHead>
+                        <TableHead className="text-xs">Items</TableHead>
+                        <TableHead className="w-[74px] text-xs">Quantity</TableHead>
+                        <TableHead className="w-[46px] text-xs">Unit</TableHead>
+                        <TableHead className="w-[84px] text-xs">Unit Cost</TableHead>
+                        <TableHead className="w-[68px] text-center text-xs">VAT 13%</TableHead>
+                        <TableHead className="w-[104px] text-xs">Discount</TableHead>
+                        <TableHead className="w-[88px] text-right text-xs">Amount</TableHead>
+                        <TableHead className="w-[38px]" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {form.lines.map((line, idx) => {
+                        const item = itemById.get(line.inventoryItemId)
+                        const computed = lineComputeds[idx]
+                        const mouRate = contractRates.get(line.inventoryItemId)
+                        const isMouRate = mouRate != null && line.unitCost === mouRate
+                        const bad = formTouched && line.inventoryItemId && (Number(line.quantity) || 0) <= 0
+                        return (
+                          <TableRow key={line.key} className={cn('transition-colors hover:bg-muted/40', bad && 'bg-red-50/50 dark:bg-red-950/20')}>
+                            <TableCell className="text-xs text-muted-foreground">{idx + 1}</TableCell>
+                            <TableCell>
+                              <SearchableSelect
+                                options={itemOptions}
+                                value={line.inventoryItemId}
+                                onValueChange={(v) => onItemChange(idx, v)}
+                                placeholder="Type to find an item…"
+                                searchPlaceholder="Search item by name / category…"
+                                emptyText="No item matches"
+                                triggerClassName="h-7"
+                                footerLabel="+  Create new item…"
+                                onFooterSelect={() => setNewItemOpen(true)}
+                                aria-label={`Item for line ${idx + 1}`}
+                              />
                               {item && (
-                                <span className="whitespace-nowrap text-[10px] text-muted-foreground">
-                                  in stock: {item.currentStock} {item.unit}
-                                </span>
+                                <p className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                                  <span>in stock: {item.currentStock} {item.unit}</span>
+                                  {isMouRate && (
+                                    <Badge variant="outline" className="gap-0.5 border-cyan-300 bg-cyan-50 px-1 py-0 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+                                      <FileSignature className="size-2.5" /> MOU rate
+                                    </Badge>
+                                  )}
+                                </p>
                               )}
-                              {isMouRate && (
-                                <Badge variant="outline" className="gap-1 border-cyan-300 bg-cyan-50 px-1.5 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
-                                  <FileSignature className="size-2.5" /> MOU
-                                </Badge>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Input
-                              type="number" min={0} step={0.01}
-                              className="h-7 text-xs" data-lf={`${idx}:qty`}
-                              value={line.quantity || ''}
-                              onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
-                              onKeyDown={(e) => onLineKeyDown(e, idx, 'qty')}
-                            />
-                          </TableCell>
-                          <TableCell className="text-xs text-muted-foreground">{item?.unit ?? '—'}</TableCell>
-                          <TableCell>
-                            <Input
-                              type="number" min={0} step={0.01}
-                              className="h-7 text-xs" data-lf={`${idx}:cost`}
-                              value={line.unitCost || ''}
-                              onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
-                              onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
-                            />
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <button
-                              type="button" role="switch" aria-checked={line.vatEnabled}
-                              aria-label={`VAT 13% for line ${idx + 1}`}
-                              onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
-                              className={cn(
-                                'inline-flex h-7 items-center rounded-md border px-2 text-[11px] font-semibold transition-colors',
-                                line.vatEnabled
-                                  ? 'border-cyan-400 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
-                                  : 'border-input text-muted-foreground hover:bg-muted/50',
-                              )}
-                            >
-                              13%
-                            </button>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                aria-label={`Discount type for line ${idx + 1}`}
-                                title={line.discountType === 'amount' ? 'Discount by amount (Rs.)' : 'Discount by percent (%)'}
-                                onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
-                                className="h-7 w-9 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50"
-                              >
-                                {line.discountType === 'amount' ? 'Rs' : '%'}
-                              </button>
+                            </TableCell>
+                            <TableCell>
                               <Input
                                 type="number" min={0} step={0.01}
-                                className="h-7 text-xs" data-lf={`${idx}:discount`}
-                                value={line.discountValue || ''}
-                                onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
-                                onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
-                                aria-label={`Discount for line ${idx + 1}`}
+                                className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:qty`}
+                                value={line.quantity || ''}
+                                onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
+                                onKeyDown={(e) => onLineKeyDown(e, idx, 'qty')}
                               />
-                            </div>
-                          </TableCell>
-                          <TableCell className="text-right text-xs font-medium">
-                            {formatNPR(computed?.net ?? 0)}
-                          </TableCell>
-                          <TableCell>
-                            <Button
-                              variant="ghost" size="icon" className="size-7 text-red-500 hover:text-red-600"
-                              onClick={() => removeLine(idx)}
-                              disabled={form.lines.length <= 1}
-                              aria-label="Remove line"
-                            >
-                              <MinusCircle className="size-3.5" />
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground">{item?.unit ?? '—'}</TableCell>
+                            <TableCell>
+                              <Input
+                                type="number" min={0} step={0.01}
+                                className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:cost`}
+                                value={line.unitCost || ''}
+                                onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
+                                onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
+                              />
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <button
+                                type="button" role="switch" aria-checked={line.vatEnabled}
+                                aria-label={`VAT 13% for line ${idx + 1}`}
+                                onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
+                                className={cn(
+                                  'inline-flex h-7 items-center rounded-md border px-2 text-[11px] font-semibold transition-colors',
+                                  line.vatEnabled
+                                    ? 'border-cyan-400 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
+                                    : 'border-input text-muted-foreground hover:bg-muted/50',
+                                )}
+                              >
+                                13%
+                              </button>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  aria-label={`Discount type for line ${idx + 1}`}
+                                  title={line.discountType === 'amount' ? 'Discount by amount (Rs.)' : 'Discount by percent (%)'}
+                                  onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
+                                  className="h-7 w-9 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50"
+                                >
+                                  {line.discountType === 'amount' ? 'Rs' : '%'}
+                                </button>
+                                <Input
+                                  type="number" min={0} step={0.01}
+                                  className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:discount`}
+                                  value={line.discountValue || ''}
+                                  onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
+                                  onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
+                                  aria-label={`Discount for line ${idx + 1}`}
+                                />
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-right text-xs font-semibold">
+                              {formatNPR(computed?.net ?? 0)}
+                            </TableCell>
+                            <TableCell className="p-0 text-center">
+                              <Button
+                                variant="ghost" size="icon" className="size-7 text-red-500 hover:text-red-600"
+                                onClick={() => removeLine(idx)}
+                                disabled={form.lines.length <= 1}
+                                aria-label="Remove line"
+                              >
+                                <MinusCircle className="size-3.5" />
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
                 <p className="mt-1.5 text-[10px] text-muted-foreground">
-                  Press <span className="font-mono">Enter</span> or <span className="font-mono">Tab</span> on the discount field to open the next item line.
+                  Press <span className="font-mono">Enter</span> or <span className="font-mono">Tab</span> on the discount field to open the next item line — empty open lines never block saving.
                 </p>
               </div>
 
@@ -1190,24 +1510,24 @@ export function PurchaseSheetView() {
                   const item = itemById.get(line.inventoryItemId)
                   const computed = lineComputeds[idx]
                   const mouRate = contractRates.get(line.inventoryItemId)
-                  const isMouRate = form.withContract && mouRate != null && line.unitCost === mouRate
+                  const isMouRate = mouRate != null && line.unitCost === mouRate
                   return (
                     <div key={line.key} className="space-y-2 rounded-lg border border-border p-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-semibold text-muted-foreground">#{idx + 1}</span>
-                        <Select value={line.inventoryItemId || undefined} onValueChange={(v) => v === '__new__' ? setNewItemOpen(true) : onItemChange(idx, v)}>
-                          <SelectTrigger size="sm" className="h-8 flex-1 text-xs" aria-label={`Item for line ${idx + 1}`}>
-                            <SelectValue placeholder="Select item…" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__new__" className="gap-1 font-medium text-cyan-700 dark:text-cyan-400">
-                              <PackagePlus className="size-3.5" /> Create new item…
-                            </SelectItem>
-                            {inventoryItems.map((i) => (
-                              <SelectItem key={i.id} value={i.id} className="text-xs">{i.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        <SearchableSelect
+                          className="flex-1"
+                          options={itemOptions}
+                          value={line.inventoryItemId}
+                          onValueChange={(v) => onItemChange(idx, v)}
+                          placeholder="Type to find an item…"
+                          searchPlaceholder="Search item…"
+                          emptyText="No item matches"
+                          triggerClassName="h-8 flex-1"
+                          footerLabel="+  Create new item…"
+                          onFooterSelect={() => setNewItemOpen(true)}
+                          aria-label={`Item for line ${idx + 1}`}
+                        />
                         <Button variant="ghost" size="icon" className="size-7 shrink-0 text-red-500" onClick={() => removeLine(idx)} disabled={form.lines.length <= 1} aria-label="Remove line">
                           <MinusCircle className="size-3.5" />
                         </Button>
@@ -1277,214 +1597,181 @@ export function PurchaseSheetView() {
               </div>
 
               {formTouched && formLinesInvalid && (
-                <p className="mt-2"><FieldError>Every line needs an item and a quantity greater than 0</FieldError></p>
+                <p className="mt-2"><FieldError>Add at least one item and a quantity greater than 0</FieldError></p>
               )}
             </Card>
 
-            {/* ── Items Description ── */}
+            {/* ── Billing Summary (totals + department + note + attachment + save) ── */}
             <Card className="p-3">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Description</h3>
-              <div className="overflow-hidden rounded-lg border border-border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-[36px] text-xs">Sn</TableHead>
-                      <TableHead className="text-xs">Item</TableHead>
-                      <TableHead className="text-right text-xs">Qty</TableHead>
-                      <TableHead className="text-right text-xs">Rate</TableHead>
-                      <TableHead className="text-right text-xs">Discount</TableHead>
-                      <TableHead className="text-right text-xs">Amount</TableHead>
-                      <TableHead className="text-right text-xs">VAT 13%</TableHead>
-                      <TableHead className="text-right text-xs">Total</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {lineComputeds.filter((c) => c.line.inventoryItemId).length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={8} className="py-6 text-center text-xs text-muted-foreground">
-                          Items you add above appear here with VAT applied
-                        </TableCell>
-                      </TableRow>
-                    ) : lineComputeds.filter((c) => c.line.inventoryItemId).map((c, i, arr) => {
-                      // keep S.N. aligned with the entry table only for filled lines
-                      const sn = i + 1
-                      const vatAmt = c.line.vatEnabled ? c.net * VAT_RATE : 0
-                      return (
-                        <TableRow key={c.line.inventoryItemId + i}>
-                          <TableCell className="text-xs text-muted-foreground">{sn}</TableCell>
-                          <TableCell className="text-xs font-medium">
-                            {itemById.get(c.line.inventoryItemId)?.name ?? '—'}
-                            {!c.line.vatEnabled && <span className="ml-1 text-[10px] text-muted-foreground">(non-taxable)</span>}
-                          </TableCell>
-                          <TableCell className="text-right text-xs">{c.line.quantity} {itemById.get(c.line.inventoryItemId)?.unit ?? ''}</TableCell>
-                          <TableCell className="text-right text-xs">{formatNPR(c.line.unitCost)}</TableCell>
-                          <TableCell className="text-right text-xs text-red-600">{c.discount > 0 ? `−${formatNPR(c.discount)}` : '—'}</TableCell>
-                          <TableCell className="text-right text-xs">{formatNPR(c.net)}</TableCell>
-                          <TableCell className="text-right text-xs">{c.line.vatEnabled ? formatNPR(vatAmt) : '—'}</TableCell>
-                          <TableCell className="text-right text-xs font-semibold">{formatNPR(c.net + vatAmt)}</TableCell>
-                        </TableRow>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
-
-              {/* Overall discount (amount or percent) */}
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Label className="text-xs">Overall Discount</Label>
-                <ToggleGroup
-                  type="single" value={form.overallDiscountType}
-                  onValueChange={(v) => v && setForm((f) => ({ ...f, overallDiscountType: v as 'amount' | 'percent' }))}
-                  className="gap-1 rounded-lg border border-border p-0.5"
-                  aria-label="Overall discount type"
-                >
-                  <ToggleGroupItem value="amount" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
-                    Rs
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="percent" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
-                    %
-                  </ToggleGroupItem>
-                </ToggleGroup>
-                <Input
-                  type="number" min={0} step={0.01}
-                  className="h-7 w-28 text-xs"
-                  value={form.overallDiscountValue || ''}
-                  onChange={(e) => setForm((f) => ({ ...f, overallDiscountValue: Number(e.target.value) }))}
-                  aria-label="Overall discount value"
-                />
-                {overallDiscount > 0 && (
-                  <span className="text-[11px] text-muted-foreground">= {formatNPR(overallDiscount)}</span>
-                )}
-              </div>
-
-              {/* Note section */}
-              <div className="mt-3 space-y-1.5">
-                <Label>Note <span className="text-[10px] font-normal text-muted-foreground">(any related purchase description)</span></Label>
-                <Textarea
-                  placeholder="Delivery remarks, due date…"
-                  className="min-h-[52px] text-xs"
-                  value={form.notes}
-                  onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                  rows={2}
-                />
-              </div>
-            </Card>
-          </div>
-
-          {/* ── Right: billing summary + save ── */}
-          <div className="space-y-2">
-            <Card className="p-3 lg:sticky lg:top-2">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Billing Summary</h3>
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Subtotal Amount</span>
-                  <span className="font-medium">{formatNPR(subtotal)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Discount Amount</span>
-                  <span className="font-medium text-red-600">−{formatNPR(overallDiscount)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Non-taxable Amount</span>
-                  <span className="font-medium">{formatNPR(nonTaxable)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Vatable Amount</span>
-                  <span className="font-medium">{formatNPR(taxable)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">VAT 13%</span>
-                  <span className="font-medium">{formatNPR(vatAmount)}</span>
-                </div>
-                <div className="flex items-center justify-between border-t border-border pt-2.5">
-                  <span className="text-xs font-semibold">Grand Total</span>
-                  <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(grandTotal)}</span>
-                </div>
-                <div className="rounded-md bg-muted/50 p-2">
-                  <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Amount in words (printed on hardcopy)</p>
-                  <p className="text-[11px] italic leading-snug">{amountInWords(grandTotal)}</p>
+              <div className="grid gap-3 md:grid-cols-2">
+                {/* totals + department */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Subtotal Amount</span>
+                    <span className="font-medium">{formatNPR(subtotal)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Discount Amount</span>
+                    <span className="font-medium text-red-600">−{formatNPR(overallDiscount)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Non-taxable Amount</span>
+                    <span className="font-medium">{formatNPR(nonTaxable)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Vatable Amount</span>
+                    <span className="font-medium">{formatNPR(taxable)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">VAT 13%</span>
+                    <span className="font-medium">{formatNPR(vatAmount)}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-border pt-2.5">
+                    <span className="text-xs font-semibold">Grand Total</span>
+                    <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(grandTotal)}</span>
+                  </div>
+
+                  {/* Department / Branch — optional; when filled the purchase
+                      auto-posts a voucher for this department */}
+                  <div className="space-y-1.5 border-t border-border pt-2.5">
+                    <Label>Department / Branch <span className="text-[10px] font-normal text-muted-foreground">(optional)</span></Label>
+                    <SearchableSelect
+                      options={departmentOptions}
+                      value={form.department}
+                      onValueChange={(v) => setForm((f) => ({ ...f, department: v }))}
+                      placeholder="Select department / branch…"
+                      searchPlaceholder="Search department…"
+                      emptyText="No departments found"
+                      allowClear
+                      aria-label="Department or branch for voucher posting"
+                    />
+                    <p className="text-[10px] text-muted-foreground">
+                      If filled, the purchase item movement auto-generates a voucher posting (DR Inventory / CR AP) for this department.
+                    </p>
+                  </div>
                 </div>
 
-                {/* ── Last saving part ── */}
-                <div className="space-y-2 border-t border-border pt-2.5">
-                  <Label className="text-xs">Attachment <span className="text-[10px] font-normal text-muted-foreground">(bill scan / photo, ≤ 1 MB)</span></Label>
-                  {form.attachment ? (
-                    <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5">
-                      <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{form.attachment.name}</span>
-                      <span className="shrink-0 text-[10px] text-muted-foreground">{(form.attachment.size / 1024).toFixed(0)} KB</span>
-                      <Button
-                        type="button" variant="ghost" size="icon" className="size-6"
-                        aria-label="View attachment" title="View attachment"
-                        onClick={() => void openDataUrl(form.attachment!.data)}
+                {/* words + note + attachment + actions */}
+                <div className="space-y-2.5">
+                  <div className="rounded-md bg-muted/50 p-2">
+                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Amount in words (printed on hardcopy)</p>
+                    <p className="text-[11px] italic leading-snug">{amountInWords(grandTotal)}</p>
+                  </div>
+
+                  {/* Note section — after the billing summary */}
+                  <div className="space-y-1.5">
+                    <Label>Note <span className="text-[10px] font-normal text-muted-foreground">(any related purchase description)</span></Label>
+                    <Textarea
+                      placeholder="Delivery remarks, due date…"
+                      className="min-h-[52px] text-xs"
+                      value={form.notes}
+                      onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+                      rows={2}
+                    />
+                  </div>
+
+                  {/* Attachment — click or drag & drop (≤ 1 MB) */}
+                  <div className="space-y-1.5">
+                    <Label>Attachment <span className="text-[10px] font-normal text-muted-foreground">(bill scan / photo, ≤ 1 MB)</span></Label>
+                    {form.attachment ? (
+                      <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5">
+                        <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{form.attachment.name}</span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">{(form.attachment.size / 1024).toFixed(0)} KB</span>
+                        <Button
+                          type="button" variant="ghost" size="icon" className="size-6"
+                          aria-label="View attachment" title="View attachment"
+                          onClick={() => openDataUrl(form.attachment!.data)}
+                        >
+                          <Eye className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button" variant="ghost" size="icon" className="size-6 text-red-500"
+                          aria-label="Remove attachment" title="Remove attachment"
+                          onClick={removeAttachment}
+                        >
+                          <X className="size-3.5" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <div
+                        role="button" tabIndex={0}
+                        aria-label="Attach purchase file — click or drag and drop"
+                        onClick={() => document.getElementById('purchase-attachment-input')?.click()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            document.getElementById('purchase-attachment-input')?.click()
+                          }
+                        }}
+                        onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+                        onDragLeave={() => setDragOver(false)}
+                        onDrop={(e) => {
+                          e.preventDefault()
+                          setDragOver(false)
+                          const file = e.dataTransfer.files?.[0]
+                          if (file) onAttachmentSelected(file)
+                        }}
+                        className={cn(
+                          'flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-3 text-xs transition-colors',
+                          dragOver
+                            ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300'
+                            : 'border-border text-muted-foreground hover:border-cyan-400 hover:bg-cyan-50/40 hover:text-cyan-700 dark:hover:bg-cyan-950/20',
+                        )}
                       >
-                        <Eye className="size-3.5" />
-                      </Button>
-                      <Button
-                        type="button" variant="ghost" size="icon" className="size-6 text-red-500"
-                        aria-label="Remove attachment" title="Remove attachment"
-                        onClick={() => setForm((f) => ({ ...f, attachment: null }))}
-                      >
-                        <X className="size-3.5" />
-                      </Button>
-                    </div>
-                  ) : (
-                    <label
-                      className="flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed border-border px-3 py-2.5 text-xs text-muted-foreground transition-colors hover:border-cyan-400 hover:bg-cyan-50/40 hover:text-cyan-700 dark:hover:bg-cyan-950/20"
-                    >
-                      <Paperclip className="size-3.5" />
-                      Attach File
-                      <input
-                        type="file" className="hidden" accept="image/*,.pdf"
-                        onChange={(e) => { onAttachmentSelected(e.target.files?.[0] ?? null); e.target.value = '' }}
-                        aria-label="Attach purchase file"
-                      />
-                    </label>
-                  )}
-                </div>
+                        <Upload className="size-3.5" />
+                        Drag &amp; drop a file here, or click to attach
+                        <input
+                          id="purchase-attachment-input"
+                          type="file" className="hidden" accept="image/*,.pdf"
+                          onChange={(e) => { onAttachmentSelected(e.target.files?.[0] ?? null); e.target.value = '' }}
+                          aria-label="Attach purchase file"
+                        />
+                      </div>
+                    )}
+                  </div>
 
-                <p className="rounded-md bg-cyan-50 p-2 text-[11px] leading-snug text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300">
-                  On save, stock for each item is increased, a purchase movement is posted to the
-                  ledger and the vendor&rsquo;s stats are updated — then the print popup opens.
-                </p>
-
-                {/* Save actions — one row, with shortcuts */}
-                <div className="grid grid-cols-2 gap-2 xl:grid-cols-4 lg:grid-cols-2">
-                  <Button
-                    type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
-                    onClick={holdPurchase}
-                    title="Hold this draft (Alt+H)"
-                  >
-                    <PauseCircle className="size-4 shrink-0" /> Hold
-                    <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+H</kbd>
-                  </Button>
-                  <Button
-                    type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
-                    onClick={() => setHoldsOpen(true)}
-                    title="View held drafts (Alt+V)"
-                  >
-                    <FolderOpen className="size-4 shrink-0" /> Hold{holds.length > 0 ? ` (${holds.length})` : ''}
-                    <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+V</kbd>
-                  </Button>
-                  <Button
-                    className="h-9 gap-1.5 px-2 text-xs" disabled={saveMutation.isPending}
-                    onClick={() => submitPurchase('save')}
-                    title="Save purchase (Ctrl+S)"
-                  >
-                    <Save className="size-4 shrink-0" /> {saveMutation.isPending ? 'Saving…' : 'Save'}
-                    <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+S</kbd>
-                  </Button>
-                  <Button
-                    className="h-9 gap-1.5 bg-cyan-600 px-2 text-xs hover:bg-cyan-700" disabled={saveMutation.isPending}
-                    onClick={() => submitPurchase('new')}
-                    title="Save and start a new purchase (Ctrl+Shift+S)"
-                  >
-                    <FilePlus2 className="size-4 shrink-0" /> Save + New
-                    <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+⇧S</kbd>
-                  </Button>
+                  <p className="rounded-md bg-cyan-50 p-2 text-[11px] leading-snug text-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300">
+                    On save, stock for each item is increased and a purchase movement is posted to the
+                    ledger{form.department ? ', plus a voucher for the selected department' : ''} — then the print popup opens.
+                  </p>
                 </div>
-                <Button variant="ghost" className="w-full text-xs text-muted-foreground" onClick={() => setMode('list')} disabled={saveMutation.isPending}>
-                  Cancel
+              </div>
+
+              {/* Save actions — full-width row, with shortcuts (no cancel button) */}
+              <div className="mt-1 grid grid-cols-2 gap-2 border-t border-border pt-3 xl:grid-cols-4">
+                <Button
+                  type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
+                  onClick={holdPurchase}
+                  title="Hold this draft (Alt+H)"
+                >
+                  <PauseCircle className="size-4 shrink-0" /> Hold
+                  <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+H</kbd>
+                </Button>
+                <Button
+                  type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
+                  onClick={() => setHoldsOpen(true)}
+                  title="View held drafts (Alt+V)"
+                >
+                  <FolderOpen className="size-4 shrink-0" /> Hold{holds.length > 0 ? ` (${holds.length})` : ''}
+                  <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Alt+V</kbd>
+                </Button>
+                <Button
+                  className="h-9 gap-1.5 px-2 text-xs" disabled={saveMutation.isPending}
+                  onClick={() => submitPurchase('save')}
+                  title="Save purchase (Ctrl+S)"
+                >
+                  <Save className="size-4 shrink-0" /> {saveMutation.isPending ? 'Saving…' : editId ? 'Update' : 'Save'}
+                  <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+S</kbd>
+                </Button>
+                <Button
+                  className="h-9 gap-1.5 bg-cyan-600 px-2 text-xs hover:bg-cyan-700" disabled={saveMutation.isPending}
+                  onClick={() => submitPurchase('new')}
+                  title="Save and start a new purchase (Ctrl+Shift+S)"
+                >
+                  <FilePlus2 className="size-4 shrink-0" /> Save + New
+                  <kbd className="pointer-events-none ml-auto hidden rounded border bg-muted px-1 font-mono text-[9px] sm:inline">Ctrl+⇧S</kbd>
                 </Button>
               </div>
             </Card>
@@ -1548,38 +1835,43 @@ export function PurchaseSheetView() {
           </DialogContent>
         </Dialog>
 
-        {/* ── Add payment mode dialog (the "+") ── */}
-        <Dialog open={payModeOpen} onOpenChange={setPayModeOpen}>
+        {/* ── Add vendor dialog (the "+" next to the vendor field) ── */}
+        <Dialog open={vendorOpen} onOpenChange={setVendorOpen}>
           <DialogContent className="sm:max-w-sm">
             <DialogHeader>
-              <DialogTitle>Add Payment Mode</DialogTitle>
-              <DialogDescription>Create a dedicated ledger or wallet (e.g., &ldquo;eSewa Wallet&rdquo;, &ldquo;HBL Bank&rdquo;).</DialogDescription>
+              <DialogTitle>Add Vendor / Supplier</DialogTitle>
+              <DialogDescription>Create the vendor, then it is selected automatically.</DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label>Name *</Label>
+                <Label>Vendor Name *</Label>
                 <Input
-                  placeholder="e.g., Nabil Bank Ledger" className="h-8 text-xs"
-                  value={newPayMode.name}
-                  onChange={(e) => setNewPayMode((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="e.g., Himalayan Traders" className="h-8 text-xs"
+                  value={newVendor.name}
+                  onChange={(e) => setNewVendor((f) => ({ ...f, name: e.target.value }))}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Type</Label>
-                <Select value={newPayMode.kind} onValueChange={(v) => setNewPayMode((f) => ({ ...f, kind: v }))}>
-                  <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Payment mode type"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {['cash', 'credit', 'bank', 'wallet', 'ledger'].map((k) => (
-                      <SelectItem key={k} value={k} className="text-xs capitalize">{k}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label>Category</Label>
+                <Input
+                  placeholder="e.g., Groceries" className="h-8 text-xs"
+                  value={newVendor.category}
+                  onChange={(e) => setNewVendor((f) => ({ ...f, category: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Phone</Label>
+                <Input
+                  placeholder="e.g., 98XXXXXXXX" className="h-8 text-xs"
+                  value={newVendor.phone}
+                  onChange={(e) => setNewVendor((f) => ({ ...f, phone: e.target.value }))}
+                />
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setPayModeOpen(false)}>Cancel</Button>
-              <Button onClick={() => createPayModeMutation.mutate()} disabled={!newPayMode.name.trim() || createPayModeMutation.isPending}>
-                {createPayModeMutation.isPending ? 'Adding…' : 'Add'}
+              <Button variant="outline" onClick={() => setVendorOpen(false)}>Cancel</Button>
+              <Button onClick={() => createVendorMutation.mutate()} disabled={!newVendor.name.trim() || createVendorMutation.isPending}>
+                {createVendorMutation.isPending ? 'Adding…' : 'Add Vendor'}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1646,7 +1938,7 @@ export function PurchaseSheetView() {
           <Badge variant="outline" className="text-[11px]">{bills.length} bill{bills.length !== 1 ? 's' : ''}</Badge>
           <ExportButton
             filename="purchase-bills"
-            headers={['Bill No', 'Date (AD)', 'Miti (BS)', 'Fiscal Year', 'Vendor', 'Invoice', 'Items', 'Subtotal', 'Discount', 'VAT 13%', 'Total', 'Payment', 'Mode', 'Status']}
+            headers={['Bill No', 'Date (AD)', 'Miti (BS)', 'Fiscal Year', 'Vendor', 'Invoice', 'Store', 'Department', 'Items', 'Subtotal', 'Discount', 'VAT 13%', 'Total', 'Payment', 'Mode', 'Status']}
             rows={sortedBills.map((b) => [
               b.billNumber,
               new Date(b.billDate).toLocaleDateString('en-GB'),
@@ -1654,6 +1946,8 @@ export function PurchaseSheetView() {
               b.fiscalYear ?? '',
               b.vendorName,
               b.invoiceNumber ?? '',
+              b.store ?? '',
+              b.department ?? '',
               b.lines?.length ?? 0,
               b.subtotal, b.discountAmount, b.taxAmount, b.totalAmount,
               b.paymentStatus, b.paymentMethod ?? '', b.status,
@@ -1766,7 +2060,7 @@ export function PurchaseSheetView() {
         </div>
       ) : null}
 
-      {/* Bills table */}
+      {/* Bills table — actions live in the per-row menu (no row click) */}
       <Card className="py-0">
         <CardContent className="p-0">
           <Table scrollClassName="max-h-[500px] overflow-y-auto">
@@ -1813,7 +2107,7 @@ export function PurchaseSheetView() {
                       <EmptyState
                         icon={ReceiptText}
                         title="No purchase bills yet"
-                        description="Save a direct vendor purchase — every entry appears here with print and action menu."
+                        description="Save a direct vendor purchase — every entry appears here with a full action menu."
                         action={
                           <Button size="sm" className="gap-1" onClick={startNewPurchase}>
                             <Plus className="h-3.5 w-3.5" /> Add New Purchase
@@ -1825,10 +2119,11 @@ export function PurchaseSheetView() {
                 )
               ) : (
                 pg.slice(sortedBills).map((bill) => (
-                  <TableRow key={bill.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setViewBill(bill)}>
+                  <TableRow key={bill.id} className="transition-colors hover:bg-muted/40">
                     <TableCell>
                       <p className="font-medium">{bill.billNumber}</p>
                       {bill.invoiceNumber && <p className="text-[10px] text-muted-foreground">Inv: {bill.invoiceNumber}</p>}
+                      {bill.store && <p className="text-[10px] text-muted-foreground">{bill.store}</p>}
                       {bill.attachment && <p className="mt-0.5 flex items-center gap-0.5 text-[10px] text-muted-foreground"><Paperclip className="size-2.5" /> attached</p>}
                     </TableCell>
                     <TableCell className="text-xs">
@@ -1846,18 +2141,21 @@ export function PurchaseSheetView() {
                         {bill.paymentStatus}
                       </Badge>
                     </TableCell>
-                    <TableCell onClick={(e) => e.stopPropagation()}>
+                    <TableCell>
                       <div className="flex justify-center">
-                        {/* Action menu */}
+                        {/* Action menu — View (new tab) / Edit / Print / Attachment / Delete */}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" className="size-7" aria-label={`Actions for ${bill.billNumber}`}>
                               <MoreHorizontal className="size-4" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-44">
-                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => setViewBill(bill)}>
-                              <Eye className="size-3.5" /> View Details
+                          <DropdownMenuContent align="end" className="w-48">
+                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => viewBillDetailed(bill)}>
+                              <Eye className="size-3.5" /> View <span className="ml-auto text-[10px] text-muted-foreground">new tab</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => void loadBillForEdit(bill.id)}>
+                              <Pencil className="size-3.5" /> Edit
                             </DropdownMenuItem>
                             <DropdownMenuItem className="gap-2 text-xs" onClick={() => { setPrintFromSave(false); setPrintBill(bill) }}>
                               <Printer className="size-3.5" /> Print Bill
@@ -1888,111 +2186,6 @@ export function PurchaseSheetView() {
           )}
         </CardContent>
       </Card>
-
-      {/* ── View bill dialog ── */}
-      <Dialog open={!!viewBill} onOpenChange={(o) => !o && setViewBill(null)}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex flex-wrap items-center gap-2">
-              Purchase Bill {viewBill?.billNumber}
-              {viewBill && (
-                <Badge variant="outline" className={cn('text-[11px] capitalize', PAYMENT_BADGE[viewBill.paymentStatus] ?? '')}>
-                  {viewBill.paymentStatus}
-                </Badge>
-              )}
-            </DialogTitle>
-            <DialogDescription>
-              {viewBill && new Date(viewBill.billDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })}
-              {viewBill?.mitiBS ? ` · Miti: ${viewBill.mitiBS} BS` : ''}
-              {' · '}Vendor: {viewBill?.vendorName}
-            </DialogDescription>
-          </DialogHeader>
-          {viewBill && (
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-                {[
-                  { label: 'Invoice No.', value: viewBill.invoiceNumber || '—' },
-                  { label: 'Fiscal Year', value: viewBill.fiscalYear || '—' },
-                  { label: 'Received By', value: viewBill.receivedBy || '—' },
-                  { label: 'Payment', value: `${viewBill.paymentStatus}${viewBill.paymentMethod ? ` · ${viewBill.paymentMethod}` : ''}` },
-                ].map((f) => (
-                  <div key={f.label} className="rounded-lg bg-muted/50 p-2.5">
-                    <p className="text-[10px] text-muted-foreground">{f.label}</p>
-                    <p className="font-medium capitalize">{f.value}</p>
-                  </div>
-                ))}
-              </div>
-              <div className="overflow-hidden rounded-lg border border-border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="text-xs">Item</TableHead>
-                      <TableHead className="text-right text-xs">Qty</TableHead>
-                      <TableHead className="text-right text-xs">Unit Cost</TableHead>
-                      <TableHead className="text-center text-xs">VAT</TableHead>
-                      <TableHead className="text-right text-xs">Amount</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {viewBill.lines?.map((l) => (
-                      <TableRow key={l.id}>
-                        <TableCell className="text-xs">{l.itemName}</TableCell>
-                        <TableCell className="text-right text-xs">{l.quantity} {l.unit}</TableCell>
-                        <TableCell className="text-right text-xs">{formatNPR(l.unitCost)}</TableCell>
-                        <TableCell className="text-center text-xs">{l.vatEnabled ? '13%' : '—'}</TableCell>
-                        <TableCell className="text-right text-xs font-medium">{formatNPR(l.amount)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-              <div className="ml-auto w-full max-w-[280px] space-y-1 text-xs">
-                <div className="flex justify-between"><span className="text-muted-foreground">Subtotal Amount</span><span>{formatNPR(viewBill.subtotal)}</span></div>
-                {viewBill.discountAmount > 0 && (
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Discount{viewBill.discountType === 'percent' && viewBill.discountValue ? ` (${viewBill.discountValue}%)` : ''}</span>
-                    <span>-{formatNPR(viewBill.discountAmount)}</span>
-                  </div>
-                )}
-                {(viewBill.nonTaxableAmount ?? 0) > 0 && (
-                  <div className="flex justify-between"><span className="text-muted-foreground">Non-taxable Amount</span><span>{formatNPR(viewBill.nonTaxableAmount ?? 0)}</span></div>
-                )}
-                {(viewBill.taxableAmount ?? 0) > 0 && (
-                  <div className="flex justify-between"><span className="text-muted-foreground">Vatable Amount</span><span>{formatNPR(viewBill.taxableAmount ?? 0)}</span></div>
-                )}
-                {viewBill.taxAmount > 0 && (
-                  <div className="flex justify-between"><span className="text-muted-foreground">VAT 13%</span><span>{formatNPR(viewBill.taxAmount)}</span></div>
-                )}
-                <div className="flex justify-between border-t border-border pt-1 text-sm font-bold">
-                  <span>Grand Total</span><span className="text-cyan-700 dark:text-cyan-400">{formatNPR(viewBill.totalAmount)}</span>
-                </div>
-                <p className="pt-1 text-[11px] italic text-muted-foreground">{amountInWords(viewBill.totalAmount)}</p>
-              </div>
-              {viewBill.attachment && (
-                <button
-                  type="button"
-                  onClick={() => void viewBillAttachment(viewBill.id)}
-                  className="flex w-full items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-left text-xs transition-colors hover:border-cyan-400 hover:bg-cyan-50/40 dark:hover:bg-cyan-950/20"
-                >
-                  <Paperclip className="size-3.5 text-muted-foreground" />
-                  <span className="flex-1 truncate font-medium">{viewBill.attachment.name}</span>
-                  {viewBill.attachment.size != null && (
-                    <span className="text-[10px] text-muted-foreground">{(viewBill.attachment.size / 1024).toFixed(0)} KB</span>
-                  )}
-                  <Eye className="size-3.5 text-muted-foreground" />
-                </button>
-              )}
-              {viewBill.notes && <p className="rounded-md bg-muted/50 p-2 text-xs text-muted-foreground">Note: {viewBill.notes}</p>}
-            </div>
-          )}
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button variant="outline" onClick={() => setViewBill(null)}>Close</Button>
-            <Button className="gap-1" onClick={() => { setPrintFromSave(false); setPrintBill(viewBill); setViewBill(null) }}>
-              <Printer className="size-4" /> Print
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* ── Print popup — always after save, and from the action menu ── */}
       <PrintPopup

@@ -3033,6 +3033,8 @@ model PurchaseBill {
   paymentStatus  String    @default("paid") // paid, unpaid, partial
   paymentMethod  String?   // Cash, Credit, Bank, Wallet, dedicated ledger…
   receivedBy     String?
+  store          String?   // store / location that received the goods
+  department     String?   // department / branch — when set, a voucher is auto-posted
   notes          String?
   status         String    @default("posted") // posted, cancelled
   // Contract (MOU) linkage — fixed rates from the vendor's contract
