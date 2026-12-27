@@ -68,7 +68,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   Search, Plus, X, MoreHorizontal, Eye, Printer, Trash2, ArrowLeft, ReceiptText,
   ShoppingCart, CalendarDays, Wallet, FileWarning, MinusCircle, PackagePlus, CheckCircle2,
-  PauseCircle, FolderOpen, Paperclip, FileSignature, Save, FilePlus2, Pencil, Upload,
+  PauseCircle, FolderOpen, Paperclip, FileSignature, Save, FilePlus2, Pencil, Upload, Ban, PlayCircle,
 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 import {
@@ -76,12 +76,15 @@ import {
   usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
 } from './inventory-table'
 import { SearchableSelect } from '@/components/shared/searchable-select'
+import { AdDateField, BsDateField } from '@/components/shared/miti-date-picker'
+import { ContractFormDialog, ContractStatusDialog, type ContractStatusAction } from './contract-dialogs'
 import { printHtml } from '@/lib/print'
 import {
   buildPurchaseBillNormalHtml, buildPurchaseBillDetailedHtml, buildPurchaseBillViewHtml, amountInWords,
   type PurchaseBillPrintData,
 } from './purchase-print'
 import { usePropertyStore } from '@/lib/store'
+import { useSidebar } from '@/components/ui/sidebar'
 import { useInventoryUiStore } from './inventory-ui'
 import { mergeInventorySettings } from '@/lib/inventory-settings'
 
@@ -175,6 +178,8 @@ interface VendorContractRef {
   startDate: string | null
   endDate: string | null
   status: string
+  statusReason?: string | null
+  statusUpdatedAt?: string | null
   notes: string | null
   lines: { id: string; inventoryItemId: string; itemName: string; unit: string | null; rate: number }[]
 }
@@ -449,6 +454,15 @@ export function PurchaseSheetView() {
   // list | form (full-form "Add New Purchase" page — module tabs hide)
   const [mode, setMode] = useState<'list' | 'form'>('list')
 
+  // ALWAYS collapse the app sidebar while the purchase entry form is
+  // open — the form needs the full viewport width for its 6-field rows
+  // (same pattern as the POS terminal). The user can always expand it
+  // again from the rail / ⌘B; re-entering the form re-collapses.
+  const { setOpen: setSidebarOpen, isMobile } = useSidebar()
+  useEffect(() => {
+    if (mode === 'form' && !isMobile) setSidebarOpen(false)
+  }, [mode, isMobile, setSidebarOpen])
+
   // Edit mode — the bill being edited (null = create)
   const [editId, setEditId] = useState<string | null>(null)
   const [editNumber, setEditNumber] = useState<string | null>(null)
@@ -482,6 +496,10 @@ export function PurchaseSheetView() {
   const [holdsOpen, setHoldsOpen] = useState(false)
   const [holds, setHolds] = useState<PurchaseHold[]>([])
   const [dragOver, setDragOver] = useState(false)
+  // Contract (MOU) management from the form — add / edit / hold / suspend
+  const [contractFormOpen, setContractFormOpen] = useState(false)
+  const [contractEditing, setContractEditing] = useState<VendorContractRef | null>(null)
+  const [contractStatusAction, setContractStatusAction] = useState<{ contract: VendorContractRef; action: ContractStatusAction } | null>(null)
   const saveActionRef = useRef<'save' | 'new'>('save')
   // guards applying the configured default store to a fresh entry ONCE
   const defaultStoreApplied = useRef(false)
@@ -581,6 +599,12 @@ export function PurchaseSheetView() {
   const activeContracts = useMemo(
     () => (contractsData?.contracts ?? []).filter((c) => c.status === 'active' && c.vendorId === form.vendorId),
     [contractsData, form.vendorId],
+  )
+  // the contract currently selected in the field (any status — used by the
+  // edit / hold / suspend / resume menu)
+  const selectedContract = useMemo(
+    () => (contractsData?.contracts ?? []).find((c) => c.id === form.contractId) ?? null,
+    [contractsData, form.contractId],
   )
   const storeOptions = useMemo(() => {
     // managed stores first, then legacy free-text item locations not
@@ -1245,16 +1269,18 @@ export function PurchaseSheetView() {
           </div>
         </div>
 
-        {/* ── Row 1 — Vendor Details — full width, fields in a 2-column grid.
-              Order: (fiscal year + store — always the same row) → purchase
-              date (AD & BS) → billing date (AD & BS, defaults to the purchase
-              date) → vendor → invoice → payment mode → contract (MOU).
-              Payment status is derived from the payment mode (credit →
-              unpaid), no field for it. ── */}
+        {/* ── Row 1 — Vendor Details. The FIRST ROW always holds exactly
+              these 6 field boxes: fiscal year · store · purchase date AD ·
+              purchase date BS (Nepali calendar) · billing date AD ·
+              billing date BS (Nepali calendar — defaults to the purchase
+              date). The second row: vendor → invoice → payment mode →
+              contract (MOU). Payment status has NO field: it is derived
+              from the payment mode (credit → unpaid). ── */}
         <Card className="p-3">
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
-          <div className="grid gap-x-3 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-4">
-            {/* Fiscal year + store — always in the same row */}
+
+          {/* FIRST ROW — the 6 date/store/fiscal boxes */}
+          <div className="grid gap-x-3 gap-y-2.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
             <div className="space-y-1.5">
               <Label>Fiscal Year *</Label>
               <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
@@ -1277,7 +1303,6 @@ export function PurchaseSheetView() {
                 value={form.store}
                 onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
                 placeholder="Type or pick a store…"
-                searchPlaceholder="Search store…"
                 emptyText="No stores yet — type a name and press Use"
                 allowFreeText
                 allowClear
@@ -1285,24 +1310,22 @@ export function PurchaseSheetView() {
               />
             </div>
 
-            {/* Purchase date — AD & BS */}
+            {/* Purchase date — AD (modern calendar) & BS (Nepali calendar) */}
             <div className="space-y-1.5">
               <Label>Purchase Date (AD) *</Label>
-              <Input
-                type="date"
-                className="h-8 text-xs"
+              <AdDateField
                 value={form.purchaseDate}
-                onChange={(e) => onPurchaseDateChange(e.target.value)}
+                onChange={onPurchaseDateChange}
+                aria-label="Purchase date in AD"
               />
               {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label>Purchase Date (BS)</Label>
-              <Input
-                placeholder="2083-09-15"
-                className={cn('h-8 text-xs', purchaseMitiInvalid && 'border-red-400 focus-visible:ring-red-400')}
-                value={form.purchaseMitiBS}
-                onChange={(e) => onPurchaseMitiChange(e.target.value)}
+              <BsDateField
+                miti={form.purchaseMitiBS}
+                onChange={onPurchaseMitiChange}
+                invalid={purchaseMitiInvalid}
                 aria-label="Purchase miti in Bikram Sambat"
               />
               {purchaseMitiInvalid && <FieldError>Valid BS date</FieldError>}
@@ -1311,26 +1334,27 @@ export function PurchaseSheetView() {
             {/* Billing date — defaults to the purchase date until edited */}
             <div className="space-y-1.5">
               <Label>Billing Date (AD) *</Label>
-              <Input
-                type="date"
-                className="h-8 text-xs"
+              <AdDateField
                 value={form.billDate}
-                onChange={(e) => onBillDateChange(e.target.value)}
+                onChange={onBillDateChange}
+                aria-label="Billing date in AD"
               />
               {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
             </div>
             <div className="space-y-1.5">
               <Label>Billing Date (BS)</Label>
-              <Input
-                placeholder="2083-09-15"
-                className={cn('h-8 text-xs', mitiInvalid && 'border-red-400 focus-visible:ring-red-400')}
-                value={form.mitiBS}
-                onChange={(e) => onMitiChange(e.target.value)}
+              <BsDateField
+                miti={form.mitiBS}
+                onChange={onMitiChange}
+                invalid={mitiInvalid}
                 aria-label="Billing miti in Bikram Sambat"
               />
               {mitiInvalid && <FieldError>Valid BS date</FieldError>}
             </div>
+          </div>
 
+          {/* SECOND ROW — vendor, invoice, payment mode, contract (MOU) */}
+          <div className="mt-2.5 grid gap-x-3 gap-y-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             {/* Vendor — searchable, "+" add button AFTER the field */}
             <div className="space-y-1.5">
               <Label>Vendor / Suppliers *</Label>
@@ -1342,7 +1366,6 @@ export function PurchaseSheetView() {
                   value={form.vendorId}
                   onValueChange={onVendorChange}
                   placeholder="Type to find a vendor…"
-                  searchPlaceholder="Search vendor by name / category…"
                   emptyText="No active vendors — add one with +"
                   aria-label="Select vendor"
                 />
@@ -1377,29 +1400,83 @@ export function PurchaseSheetView() {
                 value={form.paymentMode}
                 onValueChange={(v) => setForm((f) => ({ ...f, paymentMode: v }))}
                 placeholder="Select mode — Credit, Cash, Bank…"
-                searchPlaceholder="Search payment mode…"
                 emptyText="No payment modes found"
                 aria-label="Payment mode"
               />
               {formTouched && formModeMissing && <FieldError>Payment mode is required</FieldError>}
             </div>
 
-            {/* Contract (MOU) — direct blank field */}
+            {/* Contract (MOU) — blank field + management menu (add / edit /
+                hold / suspend — never delete) AFTER it */}
             <div className="space-y-1.5">
               <Label>Contract (MOU)</Label>
-              <SearchableSelect
-                options={contractOptions}
-                value={form.contractId}
-                onValueChange={onContractChange}
-                placeholder={form.vendorId
-                  ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates')
-                  : 'Select a vendor first'}
-                searchPlaceholder="Search contract…"
-                emptyText="No active contracts for this vendor"
-                allowClear
-                disabled={!form.vendorId}
-                aria-label="Contract (MOU) for fixed rates"
-              />
+              <div className="flex items-center gap-1.5">
+                <SearchableSelect
+                  className="flex-1"
+                  triggerClassName="flex-1"
+                  options={contractOptions}
+                  value={form.contractId}
+                  onValueChange={onContractChange}
+                  placeholder={form.vendorId
+                    ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates')
+                    : 'Select a vendor first'}
+                  emptyText="No active contracts for this vendor"
+                  allowClear
+                  disabled={!form.vendorId}
+                  aria-label="Contract (MOU) for fixed rates"
+                />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button" variant="outline" size="icon" className="size-8 shrink-0"
+                      disabled={!form.vendorId}
+                      aria-label="Contract menu — add, edit, hold or suspend"
+                      title="Contract menu — add, edit, hold or suspend"
+                    >
+                      <FileSignature className="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52">
+                    <DropdownMenuItem className="gap-2 text-xs" onClick={() => { setContractEditing(null); setContractFormOpen(true) }}>
+                      <Plus className="size-3.5" /> Add New Contract…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="gap-2 text-xs"
+                      disabled={!selectedContract}
+                      onClick={() => { if (selectedContract) { setContractEditing(selectedContract); setContractFormOpen(true) } }}
+                    >
+                      <Pencil className="size-3.5" /> Edit Selected Contract
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className="gap-2 text-xs"
+                      disabled={!selectedContract || selectedContract.status !== 'active'}
+                      onClick={() => selectedContract && setContractStatusAction({ contract: selectedContract, action: 'hold' })}
+                    >
+                      <PauseCircle className="size-3.5 text-amber-500" /> Hold Selected…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="gap-2 text-xs"
+                      disabled={!selectedContract || selectedContract.status === 'suspended' || selectedContract.status === 'held'}
+                      onClick={() => selectedContract && setContractStatusAction({ contract: selectedContract, action: 'suspend' })}
+                    >
+                      <Ban className="size-3.5 text-violet-500" /> Suspend Selected…
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className="gap-2 text-xs"
+                      disabled={!selectedContract || (selectedContract.status !== 'held' && selectedContract.status !== 'suspended')}
+                      onClick={() => selectedContract && setContractStatusAction({ contract: selectedContract, action: 'resume' })}
+                    >
+                      <PlayCircle className="size-3.5 text-green-600" /> Resume Selected
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+              {selectedContract?.statusReason && (
+                <p className="truncate text-[10px] italic text-muted-foreground" title={`"${selectedContract.statusReason}"`}>
+                  {selectedContract.status}: &ldquo;{selectedContract.statusReason}&rdquo;
+                </p>
+              )}
             </div>
           </div>
         </Card>
@@ -2049,6 +2126,33 @@ export function PurchaseSheetView() {
             )}
           </DialogContent>
         </Dialog>
+
+        {/* ── Contract (MOU) management — add / edit + hold / suspend
+            (solid reason) / resume — shared with the Contracts tab.
+            There is NO delete: contracts keep their full history. ── */}
+        <ContractFormDialog
+          open={contractFormOpen}
+          onOpenChange={setContractFormOpen}
+          editing={contractEditing}
+          defaultVendorId={form.vendorId || undefined}
+          vendors={vendors}
+          inventoryItems={inventoryItems}
+          pid={pid}
+          onSaved={(contract) => {
+            // a contract just created/edited for the selected vendor —
+            // select it in the field (applies its rates to the lines)
+            if (contract.vendorId === form.vendorId) onContractChange(contract.id)
+          }}
+        />
+        {contractStatusAction && (
+          <ContractStatusDialog
+            open
+            onOpenChange={(o) => { if (!o) setContractStatusAction(null) }}
+            contract={contractStatusAction.contract}
+            action={contractStatusAction.action}
+            pid={pid}
+          />
+        )}
       </div>
     )
   }

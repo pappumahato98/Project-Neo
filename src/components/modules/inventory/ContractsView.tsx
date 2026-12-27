@@ -4,23 +4,24 @@
  * Contract (MOU) — vendor contracts with fixed supply rates per item.
  *
  *  • List of contracts with vendor, validity dates, rate count, status
- *    and a per-row action menu (View rates / Activate / Cancel / Delete).
- *  • "Add Contract" dialog: title, vendor, validity, notes and rate lines
- *    (inventory item + fixed rate). These rates auto-fill the unit cost
- *    in the purchase form when "With Contract" is enabled.
+ *    (active / held / suspended / expired / cancelled — with the
+ *    recorded hold/suspend reason shown under the badge) and a per-row
+ *    action menu: View · Edit · Hold · Suspend · Resume.
+ *  • Contracts are NEVER deleted — hold & suspend both demand a solid
+ *    written reason (stored with the timestamp), so the full history
+ *    always stays on record.
+ *  • Add / Edit / Hold / Suspend / Resume share the dialogs in
+ *    contract-dialogs.tsx with the purchase form's contract menu.
  */
 
-import { toast } from 'sonner'
 import { useMemo, useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { cn, formatNPR } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -28,18 +29,21 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select'
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import {
-  Search, Plus, X, MoreHorizontal, Eye, Trash2, FileSignature, PackagePlus, MinusCircle,
-  CheckCircle2, Ban, CalendarRange,
+  Search, X, MoreHorizontal, Eye, FileSignature, Pencil, PauseCircle, Ban, PlayCircle, CalendarRange,
 } from 'lucide-react'
-import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
+import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 import { FilterChip, ClearFiltersButton, useDebounced, PaginationBar, usePagination } from './inventory-table'
 import { usePropertyStore } from '@/lib/store'
+import {
+  ContractFormDialog, ContractStatusDialog, CONTRACT_STATUS_BADGE,
+  type ContractRef, type VendorRefLite, type ItemRefLite, type ContractStatusAction,
+} from './contract-dialogs'
 
 interface VendorRef {
   id: string
@@ -58,62 +62,32 @@ interface InventoryItemRef {
   active?: boolean
 }
 
-interface ContractLine {
-  id: string
-  inventoryItemId: string
-  itemName: string
-  unit: string | null
-  rate: number
-}
-
-interface VendorContract {
-  id: string
-  title: string
-  vendorId: string
-  vendorName: string
-  startDate: string | null
-  endDate: string | null
-  status: string
-  notes: string | null
-  createdAt: string
-  lines: ContractLine[]
-}
-
-const STATUS_BADGE: Record<string, string> = {
-  active: 'border-green-300 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300',
-  expired: 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  cancelled: 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300',
-}
+const ALL_STATUSES = ['active', 'held', 'suspended', 'expired', 'cancelled'] as const
 
 const fmtDay = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 
+const fmtDateTime = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null
+
 export function ContractsView() {
   const activeProperty = usePropertyStore((s) => s.activeProperty)
   const pid = activeProperty?.id
-  const queryClient = useQueryClient()
 
   const [searchInput, setSearchInput] = useState('')
   const searchQuery = useDebounced(searchInput, 200)
   const [filterVendor, setFilterVendor] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
 
-  const [addOpen, setAddOpen] = useState(false)
-  const [viewContract, setViewContract] = useState<VendorContract | null>(null)
-  const [deleteContract, setDeleteContract] = useState<VendorContract | null>(null)
-
-  // Add-contract form
-  const [title, setTitle] = useState('')
-  const [vendorId, setVendorId] = useState('')
-  const [startDate, setStartDate] = useState('')
-  const [endDate, setEndDate] = useState('')
-  const [notes, setNotes] = useState('')
-  const [rateLines, setRateLines] = useState<{ inventoryItemId: string; rate: number }[]>([{ inventoryItemId: '', rate: 0 }])
-  const [formTouched, setFormTouched] = useState(false)
+  // dialogs — add / edit / hold / suspend / resume (view uses its own)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState<ContractRef | null>(null)
+  const [statusAction, setStatusAction] = useState<{ contract: ContractRef; action: ContractStatusAction } | null>(null)
+  const [viewContract, setViewContract] = useState<ContractRef | null>(null)
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['vendor-contracts', pid],
-    queryFn: () => apiFetch<{ contracts: VendorContract[] }>('/api/vendors/contracts'),
+    queryFn: () => apiFetch<{ contracts: ContractRef[] }>('/api/vendors/contracts'),
   })
 
   const { data: vendorsData } = useQuery({
@@ -124,18 +98,18 @@ export function ContractsView() {
   const { data: inventoryData } = useQuery({
     queryKey: ['inventory', pid],
     queryFn: () => apiFetch<{ items: InventoryItemRef[] }>('/api/inventory'),
-    enabled: addOpen,
+    enabled: formOpen,
   })
 
   const contracts = useMemo(() => data?.contracts ?? [], [data])
-  const vendors = useMemo(() => (vendorsData?.vendors ?? []).filter((v) => v.status === 'active'), [vendorsData])
-  const inventoryItems = useMemo(() => (inventoryData?.items ?? []).filter((i) => i.active), [inventoryData])
-
-  const itemById = useMemo(() => {
-    const m = new Map<string, InventoryItemRef>()
-    inventoryItems.forEach((i) => m.set(i.id, i))
-    return m
-  }, [inventoryItems])
+  const vendors: VendorRefLite[] = useMemo(
+    () => (vendorsData?.vendors ?? []).filter((v) => v.status === 'active'),
+    [vendorsData],
+  )
+  const inventoryItems: ItemRefLite[] = useMemo(
+    () => (inventoryData?.items ?? []).filter((i) => i.active !== false),
+    [inventoryData],
+  )
 
   // ── Filter → paginate ──
   const filterKey = `${searchQuery}|${filterVendor}|${filterStatus}`
@@ -154,76 +128,11 @@ export function ContractsView() {
   }, [contracts, searchQuery, filterVendor, filterStatus])
   const pg = usePagination(filtered.length, filterKey)
 
-  // ── Mutations ──
-  const createMutation = useMutation({
-    mutationFn: async () => apiFetch('/api/vendors/contracts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title,
-        vendorId,
-        startDate: startDate || null,
-        endDate: endDate || null,
-        notes,
-        lines: rateLines.filter((l) => l.inventoryItemId && l.rate > 0),
-      }),
-    }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['vendor-contracts', pid] })
-      toast.success('Contract (MOU) created')
-      resetForm()
-      setAddOpen(false)
-    },
-    onError: (err: Error) => toast.error(err.message || 'Failed to create contract'),
-  })
-
-  const patchStatusMutation = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) => apiFetch('/api/vendors/contracts', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, status }),
-    }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['vendor-contracts', pid] })
-      toast.success('Contract status updated')
-    },
-    onError: (err: Error) => toast.error(err.message || 'Failed to update contract'),
-  })
-
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => apiFetch(`/api/vendors/contracts?id=${encodeURIComponent(id)}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['vendor-contracts', pid] })
-      toast.success('Contract deleted')
-      setDeleteContract(null)
-    },
-    onError: (err: Error) => toast.error(err.message || 'Failed to delete contract'),
-  })
-
-  const resetForm = () => {
-    setTitle('')
-    setVendorId('')
-    setStartDate('')
-    setEndDate('')
-    setNotes('')
-    setRateLines([{ inventoryItemId: '', rate: 0 }])
-    setFormTouched(false)
-  }
-
-  const titleMissing = !title.trim()
-  const vendorMissing = !vendorId
-  const linesInvalid = rateLines.filter((l) => l.inventoryItemId).length === 0
-    || rateLines.some((l) => l.inventoryItemId && !(l.rate > 0))
-  const formValid = !titleMissing && !vendorMissing && !linesInvalid
-
-  const submit = () => {
-    setFormTouched(true)
-    if (!formValid) {
-      toast.error('Please add a title, vendor and at least one item rate')
-      return
-    }
-    createMutation.mutate()
-  }
+  const statusCounts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const c of contracts) m.set(c.status, (m.get(c.status) ?? 0) + 1)
+    return m
+  }, [contracts])
 
   return (
     <div className="space-y-2">
@@ -231,14 +140,16 @@ export function ContractsView() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">Contract (MOU)</h1>
-          <p className="text-xs text-muted-foreground">Fixed-rate supply agreements — enable &ldquo;With Contract&rdquo; in the purchase form to auto-fill item rates</p>
+          <p className="text-xs text-muted-foreground">Fixed-rate supply agreements — hold / suspend need a solid reason; contracts are never deleted</p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-[11px]">
-            {contracts.filter((c) => c.status === 'active').length} active
-          </Badge>
-          <Button className="gap-1" onClick={() => { resetForm(); setAddOpen(true) }}>
-            <Plus className="h-4 w-4" /> Add Contract
+          {(['active', 'held', 'suspended'] as const).map((s) => (
+            <Badge key={s} variant="outline" className={cn('text-[11px] capitalize', CONTRACT_STATUS_BADGE[s])}>
+              {statusCounts.get(s) ?? 0} {s}
+            </Badge>
+          ))}
+          <Button className="gap-1" onClick={() => { setEditing(null); setFormOpen(true) }}>
+            <FileSignature className="h-4 w-4" /> Add Contract
           </Button>
         </div>
       </div>
@@ -281,7 +192,7 @@ export function ContractsView() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all-s" className="text-xs">All Status</SelectItem>
-            {['active', 'expired', 'cancelled'].map((s) => (
+            {ALL_STATUSES.map((s) => (
               <SelectItem key={s} value={s} className="text-xs capitalize">{s}</SelectItem>
             ))}
           </SelectContent>
@@ -346,8 +257,8 @@ export function ContractsView() {
                         title="No contracts yet"
                         description="Add a contract (MOU) with fixed item rates — purchases can then pull rates automatically."
                         action={
-                          <Button size="sm" className="gap-1" onClick={() => { resetForm(); setAddOpen(true) }}>
-                            <Plus className="h-3.5 w-3.5" /> Add Contract
+                          <Button size="sm" className="gap-1" onClick={() => { setEditing(null); setFormOpen(true) }}>
+                            <FileSignature className="h-3.5 w-3.5" /> Add Contract
                           </Button>
                         }
                       />
@@ -355,59 +266,76 @@ export function ContractsView() {
                   </TableRow>
                 )
               ) : (
-                pg.slice(filtered).map((c) => (
-                  <TableRow key={c.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setViewContract(c)}>
-                    <TableCell>
-                      <p className="font-medium">{c.title}</p>
-                      <p className="text-[10px] text-muted-foreground">created {fmtDay(c.createdAt)}</p>
-                    </TableCell>
-                    <TableCell className="hidden md:table-cell">
-                      <p className="text-xs font-medium">{c.vendorName}</p>
-                    </TableCell>
-                    <TableCell className="text-center text-xs">{c.lines.length}</TableCell>
-                    <TableCell className="hidden lg:table-cell">
-                      <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                        <CalendarRange className="size-3" />
-                        {fmtDay(c.startDate)} → {fmtDay(c.endDate)}
-                      </p>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className={cn('text-[11px] capitalize', STATUS_BADGE[c.status] ?? '')}>
-                        {c.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell onClick={(e) => e.stopPropagation()}>
-                      <div className="flex justify-center">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="size-7" aria-label={`Actions for ${c.title}`}>
-                              <MoreHorizontal className="size-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-48">
-                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => setViewContract(c)}>
-                              <Eye className="size-3.5" /> View Rates
-                            </DropdownMenuItem>
-                            {c.status !== 'active' && (
-                              <DropdownMenuItem className="gap-2 text-xs" onClick={() => patchStatusMutation.mutate({ id: c.id, status: 'active' })}>
-                                <CheckCircle2 className="size-3.5" /> Set Active
+                pg.slice(filtered).map((c) => {
+                  const reasonAt = fmtDateTime(c.statusUpdatedAt)
+                  return (
+                    <TableRow key={c.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setViewContract(c)}>
+                      <TableCell>
+                        <p className="font-medium">{c.title}</p>
+                        <p className="text-[10px] text-muted-foreground">created {fmtDay(c.createdAt)}</p>
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        <p className="text-xs font-medium">{c.vendorName}</p>
+                      </TableCell>
+                      <TableCell className="text-center text-xs">{c.lines.length}</TableCell>
+                      <TableCell className="hidden lg:table-cell">
+                        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                          <CalendarRange className="size-3" />
+                          {fmtDay(c.startDate)} → {fmtDay(c.endDate)}
+                        </p>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className={cn('text-[11px] capitalize', CONTRACT_STATUS_BADGE[c.status] ?? '')}>
+                          {c.status}
+                        </Badge>
+                        {c.statusReason && (
+                          <p
+                            className="mt-0.5 max-w-[180px] truncate text-[10px] italic text-muted-foreground"
+                            title={reasonAt ? `"${c.statusReason}" · ${reasonAt}` : c.statusReason}
+                          >
+                            &ldquo;{c.statusReason}&rdquo;
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell onClick={(e) => e.stopPropagation()}>
+                        <div className="flex justify-center">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon" className="size-7" aria-label={`Actions for ${c.title}`}>
+                                <MoreHorizontal className="size-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48">
+                              <DropdownMenuItem className="gap-2 text-xs" onClick={() => setViewContract(c)}>
+                                <Eye className="size-3.5" /> View Rates
                               </DropdownMenuItem>
-                            )}
-                            {c.status === 'active' && (
-                              <DropdownMenuItem className="gap-2 text-xs" onClick={() => patchStatusMutation.mutate({ id: c.id, status: 'cancelled' })}>
-                                <Ban className="size-3.5" /> Cancel Contract
+                              <DropdownMenuItem className="gap-2 text-xs" onClick={() => { setEditing(c); setFormOpen(true) }}>
+                                <Pencil className="size-3.5" /> Edit
                               </DropdownMenuItem>
-                            )}
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem className="gap-2 text-xs text-red-600 focus:text-red-600" onClick={() => setDeleteContract(c)}>
-                              <Trash2 className="size-3.5" /> Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
+                              {c.status === 'active' && (
+                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setStatusAction({ contract: c, action: 'hold' })}>
+                                  <PauseCircle className="size-3.5 text-amber-500" /> Hold…
+                                </DropdownMenuItem>
+                              )}
+                              {c.status !== 'suspended' && c.status !== 'held' && (
+                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setStatusAction({ contract: c, action: 'suspend' })}>
+                                  <Ban className="size-3.5 text-violet-500" /> Suspend…
+                                </DropdownMenuItem>
+                              )}
+                              {(c.status === 'held' || c.status === 'suspended') && (
+                                <DropdownMenuItem className="gap-2 text-xs" onClick={() => setStatusAction({ contract: c, action: 'resume' })}>
+                                  <PlayCircle className="size-3.5 text-green-600" /> Resume
+                                </DropdownMenuItem>
+                              )}
+                              {/* NOTE: no Delete — contracts are never deleted;
+                                  hold / suspend with a recorded reason instead */}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )
+                })
               )}
             </TableBody>
           </Table>
@@ -420,135 +348,26 @@ export function ContractsView() {
         </CardContent>
       </Card>
 
-      {/* ── Add contract dialog ── */}
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <FileSignature className="size-4" /> Add Contract (MOU)
-            </DialogTitle>
-            <DialogDescription>
-              Fixed supply rates from this vendor — item costs auto-fill in the purchase form when this contract is used.
-            </DialogDescription>
-          </DialogHeader>
+      {/* ── Add / Edit contract dialog (shared component) ── */}
+      <ContractFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        editing={editing}
+        vendors={vendors}
+        inventoryItems={inventoryItems}
+        pid={pid}
+      />
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label>Contract Title *</Label>
-              <Input
-                placeholder="e.g., FY 2083/84 Fresh Vegetable Rates"
-                className="h-8 text-xs"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-              {formTouched && titleMissing && <FieldError>Title is required</FieldError>}
-            </div>
-            <div className="space-y-1.5">
-              <Label>Vendor *</Label>
-              <Select value={vendorId} onValueChange={setVendorId}>
-                <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Select vendor">
-                  <SelectValue placeholder="Select vendor" />
-                </SelectTrigger>
-                <SelectContent>
-                  {vendors.length === 0 ? (
-                    <div className="px-3 py-2 text-xs text-muted-foreground">No active vendors</div>
-                  ) : vendors.map((v) => (
-                    <SelectItem key={v.id} value={v.id} className="text-xs">{v.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {formTouched && vendorMissing && <FieldError>Vendor is required</FieldError>}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1.5">
-                <Label>Valid From</Label>
-                <Input type="date" className="h-8 text-xs" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Valid To</Label>
-                <Input type="date" className="h-8 text-xs" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-              </div>
-            </div>
-
-            {/* Rate lines */}
-            <div className="space-y-2 sm:col-span-2">
-              <div className="flex items-center justify-between">
-                <Label>Fixed Item Rates *</Label>
-                <Button
-                  type="button" variant="outline" size="sm" className="h-7 gap-1 text-xs"
-                  onClick={() => setRateLines((ls) => [...ls, { inventoryItemId: '', rate: 0 }])}
-                >
-                  <Plus className="size-3.5" /> Add Rate
-                </Button>
-              </div>
-              <div className="space-y-1.5">
-                {rateLines.map((l, idx) => (
-                  <div key={idx} className="flex items-center gap-1.5">
-                    <Select
-                      value={l.inventoryItemId || undefined}
-                      onValueChange={(v) => setRateLines((ls) => ls.map((x, i) => (i === idx ? { ...x, inventoryItemId: v } : x)))}
-                    >
-                      <SelectTrigger size="sm" className="h-8 flex-1 text-xs" aria-label={`Item for rate ${idx + 1}`}>
-                        <SelectValue placeholder="Select inventory item…" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {inventoryItems.map((i) => (
-                          <SelectItem key={i.id} value={i.id} className="text-xs">
-                            {i.name} <span className="text-muted-foreground">· {i.unit}</span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-muted-foreground">Rs</span>
-                      <Input
-                        type="number" min={0} step={0.01} className="h-8 w-28 text-xs"
-                        value={l.rate || ''}
-                        onChange={(e) => setRateLines((ls) => ls.map((x, i) => (i === idx ? { ...x, rate: Number(e.target.value) } : x)))}
-                        aria-label={`Rate for line ${idx + 1}`}
-                      />
-                    </div>
-                    {itemById.get(l.inventoryItemId) && (
-                      <span className="hidden whitespace-nowrap text-[10px] text-muted-foreground lg:inline">
-                        (stock cost {formatNPR(itemById.get(l.inventoryItemId)!.unitCost)})
-                      </span>
-                    )}
-                    <Button
-                      type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-red-500"
-                      disabled={rateLines.length <= 1}
-                      onClick={() => setRateLines((ls) => ls.length > 1 ? ls.filter((_, i) => i !== idx) : ls)}
-                      aria-label="Remove rate line"
-                    >
-                      <MinusCircle className="size-3.5" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-              {formTouched && linesInvalid && (
-                <FieldError>Add at least one item with a rate greater than 0</FieldError>
-              )}
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label>Notes</Label>
-              <Textarea
-                placeholder="Payment terms, delivery schedule…"
-                className="min-h-[52px] text-xs"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                rows={2}
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button onClick={submit} disabled={createMutation.isPending}>
-              {createMutation.isPending ? 'Creating…' : (<><PackagePlus className="size-4" /> Create Contract</>)}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* ── Hold / Suspend (reason) / Resume dialog ── */}
+      {statusAction && (
+        <ContractStatusDialog
+          open
+          onOpenChange={(o) => { if (!o) setStatusAction(null) }}
+          contract={statusAction.contract}
+          action={statusAction.action}
+          pid={pid}
+        />
+      )}
 
       {/* ── View contract dialog ── */}
       <Dialog open={!!viewContract} onOpenChange={(o) => !o && setViewContract(null)}>
@@ -557,7 +376,7 @@ export function ContractsView() {
             <DialogTitle className="flex flex-wrap items-center gap-2">
               {viewContract?.title}
               {viewContract && (
-                <Badge variant="outline" className={cn('text-[11px] capitalize', STATUS_BADGE[viewContract.status] ?? '')}>
+                <Badge variant="outline" className={cn('text-[11px] capitalize', CONTRACT_STATUS_BADGE[viewContract.status] ?? '')}>
                   {viewContract.status}
                 </Badge>
               )}
@@ -571,6 +390,15 @@ export function ContractsView() {
           </DialogHeader>
           {viewContract && (
             <div className="space-y-3">
+              {viewContract.statusReason && (
+                <div className="rounded-md border border-amber-300/60 bg-amber-50/60 p-2.5 text-xs dark:border-amber-800/60 dark:bg-amber-950/30">
+                  <p className="mb-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                    {viewContract.status === 'held' ? 'On hold' : viewContract.status === 'suspended' ? 'Suspended' : 'Status note'}
+                    {fmtDateTime(viewContract.statusUpdatedAt) ? ` · ${fmtDateTime(viewContract.statusUpdatedAt)}` : ''}
+                  </p>
+                  <p className="italic text-foreground">&ldquo;{viewContract.statusReason}&rdquo;</p>
+                </div>
+              )}
               <div className="overflow-hidden rounded-lg border border-border">
                 <Table>
                   <TableHeader>
@@ -585,7 +413,7 @@ export function ContractsView() {
                       <TableRow key={l.id}>
                         <TableCell className="text-xs">{l.itemName}</TableCell>
                         <TableCell className="text-right text-xs text-muted-foreground">{l.unit ?? '—'}</TableCell>
-                        <TableCell className="text-right text-xs font-semibold">{formatNPR(l.rate)}</TableCell>
+                        <TableCell className="text-right text-xs font-semibold">Rs {l.rate.toLocaleString('en-IN')}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -596,32 +424,24 @@ export function ContractsView() {
               )}
             </div>
           )}
-          <DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0">
+            {viewContract && viewContract.status === 'active' && (
+              <Button
+                type="button" variant="outline" className="gap-1 text-xs"
+                onClick={() => { setStatusAction({ contract: viewContract, action: 'hold' }); setViewContract(null) }}
+              >
+                <PauseCircle className="size-3.5 text-amber-500" /> Hold…
+              </Button>
+            )}
+            {viewContract && (viewContract.status === 'held' || viewContract.status === 'suspended') && (
+              <Button
+                type="button" variant="outline" className="gap-1 text-xs"
+                onClick={() => { setStatusAction({ contract: viewContract, action: 'resume' }); setViewContract(null) }}
+              >
+                <PlayCircle className="size-3.5 text-green-600" /> Resume
+              </Button>
+            )}
             <Button variant="outline" onClick={() => setViewContract(null)}>Close</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Delete confirmation ── */}
-      <Dialog open={!!deleteContract} onOpenChange={(o) => !o && setDeleteContract(null)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete contract?</DialogTitle>
-            <DialogDescription>
-              <span className="font-medium text-foreground">{deleteContract?.title}</span> and its{' '}
-              {deleteContract?.lines.length ?? 0} fixed rate{deleteContract?.lines.length !== 1 ? 's' : ''} will be removed.
-              Existing purchase bills that used it are not affected.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteContract(null)}>Cancel</Button>
-            <Button
-              className="bg-red-600 hover:bg-red-700"
-              disabled={deleteMutation.isPending}
-              onClick={() => deleteContract && deleteMutation.mutate(deleteContract.id)}
-            >
-              {deleteMutation.isPending ? 'Deleting…' : 'Delete Contract'}
-            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

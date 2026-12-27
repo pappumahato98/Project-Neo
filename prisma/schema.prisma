@@ -3117,7 +3117,10 @@ model VendorContract {
   vendorName  String
   startDate   DateTime?
   endDate     DateTime?
-  status      String   @default("active") // active, expired, cancelled
+  status      String   @default("active") // active, held, suspended, expired, cancelled
+  // mandatory "solid reason" recorded when a contract is held / suspended
+  statusReason   String?
+  statusUpdatedAt DateTime?
   notes       String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

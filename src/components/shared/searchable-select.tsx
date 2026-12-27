@@ -215,6 +215,11 @@ export function SearchableSelect({
         }}
         onKeyDown={(e) => {
           if (disabled) return
+          // Typed inside the in-box input while open? The input has its
+          // own handler — without this guard the bubbled event would
+          // OVERWRITE the accumulated search with just this one letter
+          // (the "one letter" type-to-find bug).
+          if (e.target !== e.currentTarget) return
           if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
             if (!open) openList()
