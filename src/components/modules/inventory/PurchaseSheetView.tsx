@@ -359,6 +359,16 @@ const VAT_RATE = 0.13
 const MAX_ATTACHMENT_BYTES = 1024 * 1024 // 1 MB
 const HOLDS_KEY = 'neo-purchase-holds-v1'
 
+/** Human-readable attachment size — tiny scans show bytes / one decimal
+ *  instead of rounding away to "0 KB" (a 300-byte .txt is real data). */
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1024) return `${Math.round(bytes)} B`
+  if (bytes < 10 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
 interface PurchaseHold {
   id: string
   savedAt: string
@@ -2236,7 +2246,7 @@ export function PurchaseSheetView() {
                   <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5">
                     <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{form.attachment.name}</span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground">{(form.attachment.size / 1024).toFixed(0)} KB</span>
+                    <span className="shrink-0 text-[10px] text-muted-foreground">{formatFileSize(form.attachment.size)}</span>
                     <Button
                       type="button" variant="ghost" size="icon" className="size-6"
                       aria-label="View attachment" title="View attachment"
