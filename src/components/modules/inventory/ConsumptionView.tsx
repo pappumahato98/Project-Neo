@@ -268,7 +268,7 @@ export function ConsumptionView() {
   // ═════════════════════════════════════════════════════════
   if (mode === 'form') {
     return (
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => setMode('list')}>
@@ -284,7 +284,7 @@ export function ConsumptionView() {
 
         <div className="grid gap-2 lg:grid-cols-3">
           <div className="space-y-2 lg:col-span-2">
-            <Card className="p-3">
+            <Card className="p-2.5">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Entry Details</h3>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
@@ -318,7 +318,7 @@ export function ConsumptionView() {
               </div>
             </Card>
 
-            <Card className="p-3">
+            <Card className="p-2.5">
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Consumed</h3>
                 <Badge variant="secondary" className="text-[11px]">{form.lines.length} line{form.lines.length !== 1 ? 's' : ''}</Badge>
@@ -483,7 +483,7 @@ export function ConsumptionView() {
   // LIST — unified consumption ledger
   // ═════════════════════════════════════════════════════════
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>

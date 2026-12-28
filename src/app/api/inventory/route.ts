@@ -6,6 +6,7 @@ import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { findNameClash } from '@/lib/dedupe'
 
 export const GET = withModuleResilience(GETHandler)
 
@@ -79,6 +80,29 @@ async function POSTHandler(request: NextRequest) {
   try {
     const body = await request.json()
     const propertyId = await resolvePropertyId(request)
+
+    // ── Duplicate block (user request): no two products (inventory
+    //    items) may share the same name within a property. Compared
+    //    case-insensitively with collapsed whitespace. ──
+    const newName = String(body.name ?? '').trim()
+    if (newName) {
+      const siblings = await withRetry(() =>
+        db.inventoryItem.findMany({
+          where: { propertyId },
+          select: { id: true, name: true },
+          take: 5000,
+          orderBy: { createdAt: 'desc' },
+        }),
+      )
+      const clash = findNameClash(siblings, newName)
+      if (clash) {
+        return cachedError(
+          `An item named "${clash.name}" already exists in inventory — products cannot be duplicated by name`,
+          409,
+        )
+      }
+    }
+
     const item = await withRetry(() =>
       db.inventoryItem.create({
         data: {

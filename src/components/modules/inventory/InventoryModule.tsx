@@ -39,7 +39,7 @@ export default function InventoryModule() {
   const currentTab = activeSubModule ?? 'dashboard'
 
   return (
-    <div className="flex flex-1 flex-col gap-2 p-4 md:p-6 overflow-y-auto">
+    <div className="flex flex-1 flex-col gap-1.5 p-3 md:p-4 overflow-y-auto">
       {/* Sub-module Tabs — hidden while the Add New Purchase form page is
           open so the full-screen entry form gets all the vertical space. */}
       <Tabs value={currentTab} onValueChange={(v) => navigateTo('inventory', v)} className="w-full">

@@ -349,7 +349,7 @@ export function InventorySettingsView() {
   const deptCodeMissing = !deptForm.code.trim()
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
@@ -526,7 +526,7 @@ export function InventorySettingsView() {
         </Card>
 
         {/* ══════════ Purchase Numbering ══════════ */}
-        <Card className="p-3">
+        <Card className="p-2.5">
           <div className="mb-2 flex items-center gap-1.5">
             <Hash className="size-3.5 text-cyan-600" />
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Numbering</h3>
@@ -598,7 +598,7 @@ export function InventorySettingsView() {
         </Card>
 
         {/* ══════════ Purchase Print Layout ══════════ */}
-        <Card className="p-3">
+        <Card className="p-2.5">
           <div className="mb-2 flex items-center gap-1.5">
             <Printer className="size-3.5 text-purple-600" />
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Print Layout</h3>

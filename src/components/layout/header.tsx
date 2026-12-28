@@ -9,7 +9,7 @@ import {
   HelpCircle, Clock,
   Shield, Mail, Phone, MapPin, Calendar,
   Globe, ChevronRight, ChevronLeft, ChevronsUpDown,
-  Armchair, ShoppingBag, BedDouble, Plus, PartyPopper,
+  Armchair, ShoppingBag, BedDouble, Plus, PartyPopper, ArrowLeft,
 } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
@@ -21,6 +21,7 @@ import { DualCalendarDisplay } from '@/components/shared/dual-calendar'
 import { NotificationBell } from '@/components/shared/notification-bell'
 import { NAV_ITEMS, getSubModuleLabel, getDefaultSubModule } from '@/lib/navigation'
 import { POS_PAGES } from '@/lib/pos-pages'
+import { useInventoryUiStore } from '@/components/modules/inventory/inventory-ui'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
@@ -636,6 +637,55 @@ function PageBreadcrumb({ activeModule, activeSubModule }: { activeModule: strin
   )
 }
 
+// ─── Inventory Purchase Form Header ─────────────────────────────────
+
+/**
+ * The "Add New Purchase" page's own header, relocated into the global
+ * app header (user request): amber logo box + "Inventory" title on the
+ * LEFT, with the pill-shaped "← Back to purchase sheet" button before
+ * it. The form page body itself no longer carries a header row.
+ */
+function InventoryPurchaseFormHeader({
+  editing,
+  billNumber,
+  onBack,
+}: {
+  editing: boolean
+  billNumber: string | null
+  onBack: () => void
+}) {
+  const activeProperty = usePropertyStore((s) => s.activeProperty)
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-8 shrink-0 rounded-full gap-1.5 px-3.5 text-xs"
+        onClick={onBack}
+        title="Back to the purchase sheet list"
+      >
+        <ArrowLeft className="size-3.5" />
+        <span className="hidden sm:inline">Back to purchase sheet</span>
+        <span className="sm:hidden">Back</span>
+      </Button>
+      <div
+        className="flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-amber-500 to-amber-700 text-white shadow-sm"
+        aria-hidden
+      >
+        <Building2 className="size-4" />
+      </div>
+      <div className="min-w-0">
+        <h1 className="truncate text-sm font-semibold leading-tight tracking-tight text-gray-700 dark:text-gray-200">Inventory</h1>
+        <p className="flex items-center gap-1.5 truncate text-[11px] leading-tight text-muted-foreground">
+          {editing ? 'Edit Purchase' : 'Add New Purchase'}
+          {billNumber && <span className="font-mono">{billNumber}</span>}
+          <span className="hidden lg:inline">· {activeProperty?.name}</span>
+        </p>
+      </div>
+    </div>
+  )
+}
+
 // ─── POS Page Navigator ─────────────────────────────────────────
 
 /**
@@ -840,6 +890,17 @@ export function AppHeader() {
   const { setSearchOpen, activeModule, activeSubModule } = useNavigationStore()
   const { preferences } = usePreferencesStore()
   const { user } = useAuthStore()
+  // "Add New Purchase" form open? — the global header swaps its
+  // breadcrumb for the form's own header (logo box + "Inventory" title +
+  // "← Back to purchase sheet" pill — user request: relocated here)
+  const purchaseFormOpen = useInventoryUiStore((s) => s.purchaseFormOpen)
+  const purchaseFormHeader = useInventoryUiStore((s) => s.purchaseFormHeader)
+  const goBackToPurchaseList = useInventoryUiStore((s) => s.goBackToPurchaseList)
+  // only the 'sidebar' (latest) purchase-form layout relocates its header
+  // here — the 'classic' (previous) layout keeps the breadcrumb + its own
+  // small in-form header
+  const isInventoryPurchaseForm =
+    activeModule === 'inventory' && purchaseFormOpen && purchaseFormHeader?.layout === 'sidebar'
   // dual calendar chip — user preference AND the admin Display toggle both
   // have to allow it (Admin Panel → Display → Bilingual AD | BS dates)
   const bsDatesEnabled = useSettingsStore((s) => s.settings.displayBsDates) !== false
@@ -861,9 +922,16 @@ export function AppHeader() {
       <header className="sticky top-0 z-30 flex shrink-0 items-center gap-1.5 sm:gap-2 border-b bg-background px-2.5 sm:px-4 md:px-6 h-[calc(3.5rem+max(0px,env(safe-area-inset-top)))] pt-[max(0px,env(safe-area-inset-top))]">
         {/* Mobile sidebar toggle — hamburger menu */}
         <SidebarTrigger className="-ml-1 md:hidden" />
-        {/* Page name — the POS module swaps the breadcrumb for its arrow
-            page navigator (‹ POS Terminal ›) */}
-        {activeModule === 'pos' ? (
+        {/* Page name — the Inventory purchase form swaps the breadcrumb for
+            its relocated header (logo + title + back pill); the POS module
+            swaps it for its arrow page navigator (‹ POS Terminal ›) */}
+        {isInventoryPurchaseForm ? (
+          <InventoryPurchaseFormHeader
+            editing={purchaseFormHeader!.editing}
+            billNumber={purchaseFormHeader!.billNumber}
+            onBack={goBackToPurchaseList}
+          />
+        ) : activeModule === 'pos' ? (
           <PosPageNav activeSubModule={activeSubModule} />
         ) : (
           <PageBreadcrumb activeModule={activeModule} activeSubModule={activeSubModule} />

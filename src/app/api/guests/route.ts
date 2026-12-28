@@ -7,6 +7,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { normalizePhone } from '@/lib/validation'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { findGuestDuplicate, guestLabel } from '@/lib/dedupe'
 
 export const GET = withModuleResilience(GETHandler)
 
@@ -186,6 +187,34 @@ async function POSTHandler(request: NextRequest) {
 
     // ── Property isolation: scope to the active property ──
     const propertyId = await resolvePropertyId(request)
+
+    // ── Duplicate CRM profile block (user request): a profile is a
+    //    duplicate when the full name matches AND the same phone
+    //    no/mobile OR the same VAT/PAN is already on file (or the new
+    //    profile carries neither, so nothing distinguishes it). ──
+    const dupScan = await healAndRetry(() => withRetry(() =>
+      db.guest.findMany({
+        where: { propertyId },
+        select: { id: true, firstName: true, lastName: true, phone: true, telephone: true, vatPanNumber: true },
+        take: 5000,
+        orderBy: { createdAt: 'desc' },
+      })), ['Guest'])
+    const clash = findGuestDuplicate(dupScan, {
+      firstName,
+      lastName: lastNameSafe,
+      phone: phone || null,
+      telephone: telephone || null,
+      vatPanNumber: vatPanNumber || null,
+    })
+    if (clash) {
+      const dupVat = clash.vatPanNumber ? ` · VAT/PAN ${clash.vatPanNumber}` : ''
+      const clashPhone = clash.phone || clash.telephone
+      const dupPhone = clashPhone ? ` · ${clashPhone}` : ''
+      return cachedError(
+        `A CRM profile for "${guestLabel(clash)}" already exists${dupPhone}${dupVat} — profiles cannot be duplicated by name and phone / VAT-PAN`,
+        409,
+      )
+    }
 
     const guest = await healAndRetry(() => withRetry(() => db.guest.create({
       data: {

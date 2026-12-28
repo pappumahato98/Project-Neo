@@ -95,7 +95,7 @@ export function SortHeader({
         type="button"
         onClick={() => ctx.onSort(k)}
         className={cn(
-          'inline-flex h-11 w-full items-center gap-1 px-4 text-left font-semibold uppercase tracking-wide transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60',
+          'inline-flex h-9 w-full items-center gap-1 px-3 text-left font-semibold uppercase tracking-wide transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60',
           align === 'right' && 'justify-end',
           align === 'center' && 'justify-center',
         )}

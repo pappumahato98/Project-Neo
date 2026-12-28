@@ -6,6 +6,7 @@ import type { Prisma } from '@prisma/client'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { findGuestDuplicate, guestLabel } from '@/lib/dedupe'
 
 export const GET = withModuleResilience(GETHandler)
 
@@ -47,6 +48,29 @@ async function POSTHandler(request: NextRequest) {
   try {
     const body = await request.json()
     const propertyId = await resolvePropertyId(request)
+
+    // ── Duplicate vendor block (user request — vendors are the
+    //    CRM-linked entities of the purchase flow): same name AND
+    //    (same phone, or nothing distinguishes the new one). ──
+    if (body.name) {
+      const siblings = await db.vendor.findMany({
+        where: { propertyId },
+        select: { id: true, name: true, phone: true },
+        take: 5000,
+      })
+      const clash = findGuestDuplicate(
+        siblings.map((v) => ({ id: v.id, firstName: v.name, lastName: '', phone: v.phone })),
+        { firstName: String(body.name), lastName: '', phone: body.phone || null },
+      )
+      if (clash) {
+        const phoneNote = clash.phone ? ` · ${clash.phone}` : ''
+        return cachedError(
+          `A vendor named "${guestLabel(clash)}" already exists${phoneNote} — vendors cannot be duplicated`,
+          409,
+        )
+      }
+    }
+
     const vendor = await db.vendor.create({
       data: {
         propertyId,
@@ -87,6 +111,35 @@ async function PATCHHandler(request: NextRequest) {
 
     if (!id) {
       return cachedError('ID is required', 400)
+    }
+
+    // ── Duplicate vendor block (user request): renaming a vendor to
+    //    another vendor's name+phone is rejected. ──
+    if (data.name) {
+      const existingVendor = await db.vendor.findUnique({ where: { id }, select: { name: true, phone: true } })
+      const sameName =
+        String(data.name).toLowerCase().replace(/\s+/g, ' ').trim() ===
+        String(existingVendor?.name ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+      if (!sameName) {
+        const propertyId = await resolvePropertyId(request)
+        const siblings = await db.vendor.findMany({
+          where: { propertyId },
+          select: { id: true, name: true, phone: true },
+          take: 5000,
+        })
+        const clash = findGuestDuplicate(
+          siblings.map((v) => ({ id: v.id, firstName: v.name, lastName: '', phone: v.phone })),
+          { firstName: String(data.name), lastName: '', phone: data.phone || existingVendor?.phone || null },
+          id,
+        )
+        if (clash) {
+          const phoneNote = clash.phone ? ` · ${clash.phone}` : ''
+          return cachedError(
+            `A vendor named "${guestLabel(clash)}" already exists${phoneNote} — vendors cannot be duplicated`,
+            409,
+          )
+        }
+      }
     }
 
     const vendor = await db.vendor.update({

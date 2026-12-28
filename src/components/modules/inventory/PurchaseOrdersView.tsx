@@ -516,7 +516,7 @@ export function PurchaseOrdersView() {
   // ── Loading skeleton ───────────────────────────────────────
   if (poLoading) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <LoadingState variant="cards" count={4} className="gap-2 p-0 lg:grid-cols-4" />
         <Card className="py-0">
           <CardContent className="p-0">
@@ -540,7 +540,7 @@ export function PurchaseOrdersView() {
 
   // ── Render ─────────────────────────────────────────────────
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -871,12 +871,12 @@ export function PurchaseOrdersView() {
         {/* TAB 2 — Goods Received Notes */}
         <TabsContent value="grns" className="mt-2 space-y-2">
           {grnLoading ? (
-            <Card className="p-3">
+            <Card className="p-2.5">
               <LoadingState variant="table" rows={5} columns={5} />
             </Card>
           ) : grnIsError ? (
             // ③ Error State — GRN query failed
-            <Card className="p-4">
+            <Card className="p-3">
               <ErrorState
                 message={(grnError as Error)?.message}
                 onRetry={() => void refetchGRNs()}

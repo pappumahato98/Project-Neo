@@ -5,6 +5,7 @@ import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { findNameClash } from '@/lib/dedupe'
 
 export const GET = withModuleResilience(GETHandler)
 
@@ -37,6 +38,14 @@ async function GETHandler(
 
 export const PATCH = withModuleResilience(PATCHHandler)
 
+/** case/space-insensitive "did the name actually change" — skipping the
+ *  sibling scan when the name is untouched keeps the common stock-count
+ *  edit path free of extra queries. */
+function nameDiffers(next: string, current: string): boolean {
+  const k = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+  return k(next) !== k(current)
+}
+
 async function PATCHHandler(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -52,6 +61,29 @@ async function PATCHHandler(
     const existing = await db.inventoryItem.findUnique({ where: { id } })
     if (!existing || existing.propertyId !== propertyId) {
       return cachedError('Inventory item not found', 404)
+    }
+
+    // ── Duplicate block (user request): renaming an item to another
+    //    product's name is rejected the same way as creating a dup. ──
+    if (body.name) {
+      const newName = String(body.name).trim()
+      if (nameDiffers(newName, existing.name)) {
+        const siblings = await withRetry(() =>
+          db.inventoryItem.findMany({
+            where: { propertyId },
+            select: { id: true, name: true },
+            take: 5000,
+            orderBy: { createdAt: 'desc' },
+          }),
+        )
+        const clash = findNameClash(siblings, newName, id)
+        if (clash) {
+          return cachedError(
+            `An item named "${clash.name}" already exists in inventory — products cannot be duplicated by name`,
+            409,
+          )
+        }
+      }
     }
 
     const data: Record<string, unknown> = {}

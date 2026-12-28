@@ -480,6 +480,29 @@ async function POSTHandler(request: NextRequest) {
       return bad('One or more outlets were not found', 404)
     }
 
+    // ── Duplicate product block (user request): a menu item may not
+    //    share its name with another item in the SAME outlet (compared
+    //    case-insensitively — "Momo" === "momo"). Same name across
+    //    different outlets stays allowed, as does the copy flow's
+    //    explicit "(copy)" suffixing. ──
+    const siblings = await db.menuItem.findMany({
+      where: { propertyId },
+      select: { id: true, name: true, outletId: true },
+      take: 5000,
+    })
+    const nameK = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+    for (const outlet of outlets) {
+      const clash = siblings.find(
+        (m) => m.outletId === outlet.id && nameK(m.name) === nameK(name),
+      )
+      if (clash) {
+        return bad(
+          `A menu item named "${clash.name}" already exists in ${outlet.name} — products cannot be duplicated by name`,
+          409,
+        )
+      }
+    }
+
     const collected = await collectMenuPatchFields(body, propertyId)
     if (collected.error) return bad(collected.error, collected.errorStatus ?? 400)
 
@@ -563,6 +586,29 @@ async function PATCHHandler(request: NextRequest) {
     const collected = await collectMenuPatchFields(body, propertyId)
     if (collected.error) return bad(collected.error, collected.errorStatus ?? 400)
     if (Object.keys(collected.data).length === 0) return bad('Nothing to update')
+
+    // ── Duplicate product block (user request): renaming an item to
+    //    another item's name within the SAME outlet is rejected. ──
+    const newName = typeof collected.data.name === 'string' ? collected.data.name.trim() : ''
+    if (newName) {
+      const nameK = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim()
+      if (nameK(newName) !== nameK(existing.name)) {
+        const siblings = await db.menuItem.findMany({
+          where: { propertyId, outletId: existing.outletId },
+          select: { id: true, name: true },
+          take: 5000,
+        })
+        const clash = siblings.find(
+          (m) => m.id !== id && nameK(m.name) === nameK(newName),
+        )
+        if (clash) {
+          return bad(
+            `A menu item named "${clash.name}" already exists in this outlet — products cannot be duplicated by name`,
+            409,
+          )
+        }
+      }
+    }
 
     await db.menuItem.update({ where: { id }, data: collected.data })
 

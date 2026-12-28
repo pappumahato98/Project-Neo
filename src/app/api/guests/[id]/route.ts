@@ -1,5 +1,6 @@
 import { db, withRetry, resolvePropertyId, awaitSchemaSync } from '@/lib/db'
 import { healAndRetry } from '@/lib/schema-heal'
+import { findGuestDuplicate, guestLabel } from '@/lib/dedupe'
 import { afterMutation } from '@/lib/cache'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuth } from '@/lib/security/auth-helpers'
@@ -83,9 +84,43 @@ async function PATCHHandler(
     }
 
     // Validate guest exists and belongs to property
-    const existing = await db.guest.findUnique({ where: { id }, select: { propertyId: true } })
+    const existing = await db.guest.findUnique({
+      where: { id },
+      select: {
+        propertyId: true, firstName: true, lastName: true,
+        phone: true, telephone: true, vatPanNumber: true,
+      },
+    })
     if (!existing || existing.propertyId !== propertyId) {
       return cachedError('Guest not found', 404)
+    }
+
+    // ── Duplicate CRM profile block (user request): the merged update
+    //    (existing record + the patched fields) may not collide with
+    //    another profile by name + phone / name + VAT-PAN. ──
+    const merged = {
+      firstName: String(data.firstName ?? existing.firstName),
+      lastName: String(data.lastName ?? existing.lastName ?? ''),
+      phone: (data.phone ?? existing.phone) as string | null,
+      telephone: (data.telephone ?? existing.telephone) as string | null,
+      vatPanNumber: (data.vatPanNumber ?? existing.vatPanNumber) as string | null,
+    }
+    const dupScan = await healAndRetry(() => withRetry(() =>
+      db.guest.findMany({
+        where: { propertyId },
+        select: { id: true, firstName: true, lastName: true, phone: true, telephone: true, vatPanNumber: true },
+        take: 5000,
+        orderBy: { createdAt: 'desc' },
+      })), ['Guest'])
+    const clash = findGuestDuplicate(dupScan, merged, id)
+    if (clash) {
+      const dupVat = clash.vatPanNumber ? ` · VAT/PAN ${clash.vatPanNumber}` : ''
+      const clashPhone = clash.phone || clash.telephone
+      const dupPhone = clashPhone ? ` · ${clashPhone}` : ''
+      return cachedError(
+        `A CRM profile for "${guestLabel(clash)}" already exists${dupPhone}${dupVat} — profiles cannot be duplicated by name and phone / VAT-PAN`,
+        409,
+      )
     }
 
     const updated = await healAndRetry(() => withRetry(() => db.guest.update({

@@ -11,20 +11,25 @@
  *    POS-terminal style. Field order mirrors the paper bill. TWO
  *    arrangements are selectable (Inventory Settings → Purchase Form
  *    Layout — strictly admin only):
- *      – 'sidebar' (default, the wireframe layout): logo header with the
- *        "← Back to purchase sheet" pill, a narrow LEFT "Vendor Details"
- *        column (fiscal year · store · purchase date AD & BS · billing
- *        date AD & BS — defaults to the purchase date · vendor → invoice
- *        → payment mode → contract MOU, stacked vertically) and the
- *        Purchase Items / Items Description / Attachment + Note /
- *        Billing Summary / save actions filling the RIGHT column;
+ *      – 'sidebar' (default, the wireframe layout): the logo box +
+ *        "Inventory" title + the pill-shaped "← Back to purchase sheet"
+ *        button live in the TOP GLOBAL HEADER (not in the page body), a
+ *        narrow sticky LEFT "Vendor Details" column (fiscal year · store
+ *        · purchase date AD & BS · billing date AD & BS — defaults to
+ *        the purchase date · vendor → invoice → payment mode → contract
+ *        MOU, stacked vertically) and the Purchase Items / Items
+ *        Description / Attachment + Note / Billing Summary / save
+ *        actions filling the RIGHT column;
  *      – 'classic': the previous stacked rows — Vendor Details card (6-box
  *        first row + 4-box second row), then Purchase Items, Items
  *        Description, Attachment + Note / Billing Summary, save actions.
  *      Common rows (both layouts):
  *      – "Purchase Items": sn, item (type to
  *        search), qty, auto unit, unit cost, VAT 13% toggle, discount
- *        (amount or %). Enter/Tab on a line opens the next line; empty
+ *        (amount or %). There is NO "+ Add" button — picking an item
+ *        on the last line automatically opens the next blank line
+ *        (the table auto-detects that the user wants to continue
+ *        entering), and Enter/Tab on a line moves to the next; empty
  *        open lines never block saving. Below the table: the Total
  *        Amount box, then the Department / Branch field (optional —
  *        when filled the purchase auto-posts a voucher).
@@ -456,6 +461,8 @@ export function PurchaseSheetView() {
   const pid = activeProperty?.id
   const queryClient = useQueryClient()
   const setPurchaseFormOpen = useInventoryUiStore((s) => s.setPurchaseFormOpen)
+  const setPurchaseFormHeader = useInventoryUiStore((s) => s.setPurchaseFormHeader)
+  const purchaseFormBackSignal = useInventoryUiStore((s) => s.purchaseFormBackSignal)
 
   // list | form (full-form "Add New Purchase" page — module tabs hide)
   const [mode, setMode] = useState<'list' | 'form'>('list')
@@ -475,10 +482,18 @@ export function PurchaseSheetView() {
   const [attachmentTouched, setAttachmentTouched] = useState(false)
 
   // Tell the module shell to hide its sub-tabs while the form is open
+  // (the GLOBAL-header publish effect lives further down, after
+  //  invSettings is defined — it needs the active layout.)
   useEffect(() => {
     setPurchaseFormOpen(mode === 'form')
     return () => setPurchaseFormOpen(false)
   }, [mode, setPurchaseFormOpen])
+
+  // The global header's "← Back to purchase sheet" pill bumps the back
+  // signal — the form owns the mode state, so it listens here and closes.
+  useEffect(() => {
+    if (purchaseFormBackSignal > 0) setMode('list')
+  }, [purchaseFormBackSignal])
 
   // ── List state ──
   const [searchInput, setSearchInput] = useState('')
@@ -567,6 +582,24 @@ export function PurchaseSheetView() {
     retry: false,
   })
   const invSettings = useMemo(() => mergeInventorySettings(settingsRaw), [settingsRaw])
+
+  // Tell the GLOBAL app header what to show while the purchase form is
+  // open (user request): the 'sidebar' layout swaps the breadcrumb for
+  // the logo box + "Inventory" title + "← Back to purchase sheet" pill;
+  // the 'classic' layout keeps the normal breadcrumb and its own small
+  // in-form header, exactly as before.
+  useEffect(() => {
+    setPurchaseFormHeader(
+      mode === 'form'
+        ? {
+            editing: !!editId,
+            billNumber: editNumber,
+            layout: invSettings.purchaseFormLayout,
+          }
+        : null,
+    )
+    return () => setPurchaseFormHeader(null)
+  }, [mode, editId, editNumber, invSettings.purchaseFormLayout, setPurchaseFormHeader])
 
   // Pre-select the configured default store on a fresh entry (once — a
   // resumed hold, an edit, or a manually picked store is never overridden)
@@ -821,14 +854,16 @@ export function PurchaseSheetView() {
     onSuccess: ({ item }) => {
       void queryClient.invalidateQueries({ queryKey: ['inventory', pid] })
       toast.success(`Item "${item.name}" created`)
-      // auto-select the fresh item on the current line
-      setForm((f) => ({
-        ...f,
-        lines: f.lines.map((l, i) =>
+      // auto-select the fresh item on the current line + auto-open the
+      // next blank line (same no-"+"-button flow as onItemChange)
+      setForm((f) => {
+        const lines = f.lines.map((l, i) =>
           i === f.lines.length - 1
             ? { ...l, inventoryItemId: item.id, quantity: 1, unitCost: item.unitCost || Number(newItem.unitCost) || 0 }
-            : l),
-      }))
+            : l)
+        if (f.lines.length > 0) lines.push(newLine())
+        return { ...f, lines }
+      })
       setNewItem(EMPTY_NEW_ITEM)
       setNewItemOpen(false)
     },
@@ -872,7 +907,15 @@ export function PurchaseSheetView() {
     // Contract (MOU): the fixed rate wins over the default unit cost
     const mouRate = contractRates.get(itemId)
     if (mouRate != null) unitCost = mouRate
-    updateLine(idx, { inventoryItemId: itemId, unitCost })
+    // No "+ Add" button anywhere (user request): the moment an item is
+    // picked on the LAST line, the table itself opens the next blank
+    // line — the user just keeps typing/entering and the row is already
+    // there when the cursor moves on from the items field.
+    setForm((f) => {
+      const lines = f.lines.map((l, i) => (i === idx ? { ...l, inventoryItemId: itemId, unitCost } : l))
+      if (itemId && idx === f.lines.length - 1) lines.push(newLine())
+      return { ...f, lines }
+    })
   }
 
   const onVendorChange = (vendorId: string) =>
@@ -1124,6 +1167,8 @@ export function PurchaseSheetView() {
     const line = form.lines[idx]
     if (!line?.inventoryItemId) return
     if (idx === form.lines.length - 1) {
+      // the auto-added trailing blank line usually already exists; only
+      // append when this really is the last row (safety net)
       addLine()
       setTimeout(() => focusLineField(form.lines.length, 'qty'), 30)
     } else {
@@ -1496,15 +1541,10 @@ export function PurchaseSheetView() {
     /* ── Purchase Items — full width card with the Total Amount box and
        the Department / Branch field below the table ── */
     const purchaseItemsCard = (
-        <Card className="p-3">
+        <Card className="p-2.5">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Items</h3>
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="text-[11px]">{form.lines.length} line{form.lines.length !== 1 ? 's' : ''}</Badge>
-              <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={addLine}>
-                <Plus className="size-3.5" /> Add
-              </Button>
-            </div>
+            <Badge variant="secondary" className="text-[11px]">{form.lines.length} line{form.lines.length !== 1 ? 's' : ''}</Badge>
           </div>
 
           {/* Desktop table */}
@@ -1721,9 +1761,8 @@ export function PurchaseSheetView() {
                 </div>
               )
             })}
-            <Button variant="outline" size="sm" className="h-7 w-full gap-1 text-xs" onClick={addLine}>
-              <Plus className="size-3.5" /> Add Item Line
-            </Button>
+            {/* No "+ Add Item Line" button (user request) — picking an
+                item on the last card auto-opens the next blank one. */}
           </div>
 
           {formTouched && formLinesInvalid && (
@@ -1762,7 +1801,7 @@ export function PurchaseSheetView() {
     /* ── Items Description — every added item with VAT + the overall
        discount ── */
     const itemsDescriptionCard = (
-        <Card className="p-3">
+        <Card className="p-2.5">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Description</h3>
             <Badge variant="secondary" className="text-[11px]">{filledLines.length} item{filledLines.length !== 1 ? 's' : ''}</Badge>
@@ -1849,9 +1888,9 @@ export function PurchaseSheetView() {
        its content column is already narrower) ── */
     const bottomArea = (
         <div className={cn('grid gap-2', classicLayout ? 'lg:grid-cols-2' : 'xl:grid-cols-2')}>
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {/* Attachment — click or drag & drop (≤ 1 MB) */}
-            <Card className="p-3">
+            <Card className="p-2.5">
               <div className="space-y-1.5">
                 <Label>Attachment <span className="text-[10px] font-normal text-muted-foreground">(bill scan / photo, ≤ 1 MB)</span></Label>
                 {form.attachment ? (
@@ -1914,7 +1953,7 @@ export function PurchaseSheetView() {
             </Card>
 
             {/* Note — below the attachment field */}
-            <Card className="p-3">
+            <Card className="p-2.5">
               <div className="space-y-1.5">
                 <Label>Note <span className="text-[10px] font-normal text-muted-foreground">(any related purchase description)</span></Label>
                 <Textarea
@@ -1929,7 +1968,7 @@ export function PurchaseSheetView() {
           </div>
 
           {/* Billing Summary */}
-          <Card className="p-3">
+          <Card className="p-2.5">
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Billing Summary</h3>
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-xs">
@@ -2015,7 +2054,7 @@ export function PurchaseSheetView() {
     )
 
     return (
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         {classicLayout ? (
           <>
             {/* ── CLASSIC layout — the previous stacked rows ── */}
@@ -2034,7 +2073,7 @@ export function PurchaseSheetView() {
             {/* Vendor Details — first row = the 6 date/store/fiscal
                 boxes, second row = vendor → invoice → payment mode →
                 contract (MOU) */}
-            <Card className="p-3">
+            <Card className="p-2.5">
               <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
               <div className="grid gap-x-3 gap-y-2.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
                 {fyField}
@@ -2057,44 +2096,20 @@ export function PurchaseSheetView() {
         ) : (
           <>
             {/* ── SIDEBAR layout (default) — the wireframe arrangement:
-                logo header with the "← Back to purchase sheet" pill, a
-                narrow LEFT "Vendor Details" column, and the Purchase
-                Items → Items Description → Attachment + Note / Billing
-                Summary → save actions filling the RIGHT column ── */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className="flex aspect-square size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white shadow-sm"
-                  aria-hidden
-                >
-                  <Building2 className="size-5" />
-                </div>
-                <div className="min-w-0">
-                  <h1 className="text-sm font-semibold tracking-tight text-gray-700 dark:text-gray-200">Inventory</h1>
-                  <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
-                    {editId ? 'Edit Purchase' : 'Add New Purchase'}
-                    {editNumber && <span className="font-mono">{editNumber}</span>}
-                    <span className="hidden sm:inline">· {activeProperty?.name}</span>
-                  </p>
-                </div>
-              </div>
-              <Button
-                variant="outline" size="sm"
-                className="h-8 rounded-full gap-1.5 px-3.5 text-xs"
-                onClick={() => setMode('list')}
-              >
-                <ArrowLeft className="size-3.5" /> Back to purchase sheet
-              </Button>
-            </div>
-
-            <div className="grid items-start gap-2 lg:grid-cols-[300px_minmax(0,1fr)]">
+                the logo box + "Inventory" title + the pill-shaped
+                "← Back to purchase sheet" button live in the TOP GLOBAL
+                HEADER (user request — relocated out of the page body),
+                a narrow sticky LEFT "Vendor Details" column, and the
+                Purchase Items → Items Description → Attachment + Note /
+                Billing Summary → save actions filling the RIGHT column ── */}
+            <div className="grid items-start gap-1.5 lg:grid-cols-[280px_minmax(0,1fr)]">
               {/* LEFT — Vendor Details (narrow sticky column, fields
                   stacked vertically — fiscal year first, then the
                   date/store fields, then vendor → invoice → payment
                   mode → contract) */}
-              <Card className="p-3 lg:sticky lg:top-2 lg:max-h-[calc(100vh-1rem)] lg:overflow-y-auto">
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
-                <div className="space-y-2.5">
+              <Card className="p-2.5 lg:sticky lg:top-1.5 lg:max-h-[calc(100vh-4.5rem)] lg:overflow-y-auto">
+                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
+                <div className="space-y-2">
                   {fyField}
                   {storeField}
                   {purchaseAdField}
@@ -2110,7 +2125,7 @@ export function PurchaseSheetView() {
               </Card>
 
               {/* RIGHT — purchase content column */}
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-1.5">
                 {mainContent}
               </div>
             </div>
@@ -2295,7 +2310,7 @@ export function PurchaseSheetView() {
   // LIST — previous purchase bill entries
   // ═════════════════════════════════════════════════════════
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {/* Header */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>

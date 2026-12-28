@@ -235,7 +235,7 @@ export function InventoryDashboardView() {
   // ── Loading state ──────────────────────────────────────────
   if (invLoading || vendorsLoading || reqsLoading) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <LoadingState variant="cards" count={6} className="gap-2 p-0" />
         <LoadingState variant="detail" className="p-4 pb-6" />
       </div>
@@ -254,7 +254,7 @@ export function InventoryDashboardView() {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
