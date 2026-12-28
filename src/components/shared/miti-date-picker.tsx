@@ -1,34 +1,36 @@
 'use client'
 
 /*
- * MitiDatePicker — modern date fields for the purchase form.
+ * MitiDatePicker — modern, typeable date fields for the whole project.
  *
  *  • AdDateField — a TYPEABLE input (shown as DD-MM-YYYY, e.g.
- *    28-12-2026) with a calendar icon button on the right that opens a
- *    MODERN calendar popover (react-day-picker / shadcn Calendar,
- *    dropdown month+year, Today shortcut).
- *  • BsDateField — a TYPEABLE input (shown as YYYY-MM-DD, e.g.
- *    2083-09-13) with a calendar icon button on the right that opens a
- *    NEPALI STANDARD calendar (Bikram Sambat): Devanagari day digits,
- *    Nepali month names (बैशाख…चैत्र), आइत–शनि weekday header, Saturday
- *    column red, holiday dots with names, today ring, and the matching
- *    AD date in the footer.
+ *    28-12-2026) that opens a calendar popup the moment the user
+ *    CLICKS anywhere on the field box (or the calendar icon). The
+ *    popup itself carries a manual typing box, so the user can either
+ *    pick a date from the grid (auto) or type it directly (manual) —
+ *    both work at the same time while the popup is open.
+ *  • BsDateField — same behaviour for the NEPALI STANDARD calendar
+ *    (Bikram Sambat): Devanagari day digits, Nepali month names
+ *    (बैशाख…चैत्र), आइत–शनि weekday header, Saturday column red,
+ *    holiday dots with names, today ring, a working "आज · Today"
+ *    button, and the matching AD date in the footer.
  *
- * Manual typing (user request): the date can be typed straight into the
- * field box —
+ * Manual typing (user request — available in the field box AND inside
+ * the popup):
  *   • AD accepts 28-12-2026 / 28/12/2026 / 28.12.2026 / 28 12 2026 /
  *     28122026 / 2026-12-28 (2-digit years get the 20xx century);
  *   • BS accepts 2083-09-13 / 2083/09/13 / 2083.09.13 / 20830913 /
  *     13-09-2083 (whichever token has 4 digits is the year).
- * Enter commits the typed date; Escape reverts; blur commits when the
- * text parses and reverts when it does not. Both write back through the
- * same onChange contract the old inputs used (ISO "YYYY-MM-DD" for AD,
- * "YYYY-MM-DD" for BS) so the form's AD ↔ BS bidirectional sync keeps
- * working.
+ * Enter commits the typed date (and closes the popup); Escape reverts
+ * and closes; blur commits when the text parses and reverts when it
+ * does not. The calendar grid follows the typed draft live (month +
+ * highlighted day). Both write back through the same onChange
+ * contract the old inputs used (ISO "YYYY-MM-DD" for AD and BS), so
+ * the AD ↔ BS bidirectional sync keeps working.
  */
 
 import * as React from 'react'
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CalendarDays, Check, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -122,11 +124,74 @@ function parseBsFlexible(text: string): BsDate | null {
   return parseMiti(`${Number(y)}-${Number(m)}-${Number(d)}`)
 }
 
+/** The typing box shown at the top of every date popup — manual entry
+ *  next to the grid pick, with live parse feedback. */
+function PopupTypeBox({
+  value,
+  onChange,
+  onCommit,
+  onClear,
+  onEscape,
+  invalid,
+  placeholder,
+  ariaLabel,
+}: {
+  value: string
+  onChange: (v: string) => void
+  onCommit: () => void
+  onClear?: () => void
+  onEscape: () => void
+  invalid: boolean
+  placeholder: string
+  ariaLabel: string
+}) {
+  return (
+    <div className="flex items-center gap-1 border-b border-border p-1.5">
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        spellCheck={false}
+        aria-label={ariaLabel}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); onCommit() }
+          else if (e.key === 'Escape') { e.preventDefault(); onEscape() }
+        }}
+        className={cn(
+          'h-7 min-w-0 flex-1 rounded-md border bg-transparent px-2 text-xs text-foreground caret-primary outline-none placeholder:text-muted-foreground',
+          invalid ? 'border-red-400 focus-visible:ring-[3px] focus-visible:ring-red-400/50' : 'border-transparent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        )}
+      />
+      {onClear && (
+        <button
+          type="button" aria-label="Clear date" title="Clear date"
+          onClick={onClear}
+          className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-red-500"
+        >
+          <X className="size-3.5" />
+        </button>
+      )}
+      <button
+        type="button" aria-label="Apply typed date" title="Apply (Enter)"
+        onClick={onCommit} disabled={invalid}
+        className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+      >
+        <Check className="size-3.5" />
+      </button>
+    </div>
+  )
+}
+
 // ── Nepali weekday header (Sunday-first, matches getDay()) ──────────
 const BS_WEEKDAYS = ['आइत', 'सोम', 'मंगल', 'बुध', 'बिहि', 'शुक्र', 'शनि']
 
 // ══════════════════════════════════════════════════════════════════
-// AD date field — typeable DD-MM-YYYY box + modern calendar popover
+// AD date field — typeable DD-MM-YYYY box + modern calendar popup.
+// Clicking ANYWHERE on the field opens the popup (user request); the
+// box keeps taking manual typing while the popup is open.
 // ══════════════════════════════════════════════════════════════════
 export function AdDateField({
   value,
@@ -134,6 +199,7 @@ export function AdDateField({
   disabled,
   invalid,
   placeholder = 'DD-MM-YYYY',
+  className,
   'aria-label': ariaLabel,
   id,
 }: {
@@ -142,17 +208,24 @@ export function AdDateField({
   disabled?: boolean
   invalid?: boolean
   placeholder?: string
+  className?: string
   id?: string
   'aria-label'?: string
 }) {
   const [open, setOpen] = React.useState(false)
   const [draft, setDraft] = React.useState<string | null>(null)
   const inputRef = React.useRef<HTMLInputElement>(null)
+  const wrapRef = React.useRef<HTMLDivElement>(null)
 
   const parsed = value ? new Date(`${value}T00:00:00`) : null
   const hasDate = !!parsed && !Number.isNaN(parsed.getTime())
   // while editing, the box shows the typed draft; otherwise the formatted date
   const display = draft ?? fmtAd(value)
+  // the popup typing box shares the same draft (null → mirror the value)
+  const popupText = draft ?? fmtAd(value)
+  const popupInvalid = popupText.trim() !== '' && !parseAd(popupText)
+  // the calendar follows the typed draft live, else the committed value
+  const draftIso = draft !== null ? parseAd(draft) : null
 
   /** Commit the typed text: valid → onChange(ISO) · empty → clear ·
    *  garbage → revert to the last valid value. */
@@ -167,12 +240,24 @@ export function AdDateField({
     setDraft(null)
   }
 
+  // month the grid should show — synced to the typed draft / value
+  const [viewMonth, setViewMonth] = React.useState<Date>(() => (hasDate ? parsed! : new Date()))
+  React.useEffect(() => {
+    const iso = draft !== null ? parseAd(draft) : value
+    if (!iso) return
+    const target = new Date(`${iso}T00:00:00`)
+    if (Number.isNaN(target.getTime())) return
+    setViewMonth((m) => (m.getFullYear() === target.getFullYear() && m.getMonth() === target.getMonth() ? m : target))
+  }, [draft, value])
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <div
+        ref={wrapRef}
         className={cn(
           'flex h-8 w-full items-stretch rounded-md border border-input bg-background text-xs text-foreground shadow-xs transition-colors focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
           invalid && 'border-red-400 focus-within:ring-red-400/50',
+          className,
         )}
       >
         <input
@@ -186,6 +271,9 @@ export function AdDateField({
           aria-label={ariaLabel}
           placeholder={placeholder}
           value={display}
+          // click on the field box → the calendar pops up immediately
+          // (the box itself stays typeable while the popup is open)
+          onClick={() => { if (!disabled) setOpen(true) }}
           onFocus={(e) => {
             if (disabled) return
             if (draft === null) {
@@ -200,10 +288,12 @@ export function AdDateField({
             if (e.key === 'Enter') {
               e.preventDefault()
               commit()
+              setOpen(false)
               inputRef.current?.blur()
             } else if (e.key === 'Escape') {
               e.preventDefault()
               setDraft(null)
+              setOpen(false)
               inputRef.current?.blur()
             }
           }}
@@ -220,10 +310,39 @@ export function AdDateField({
           </button>
         </PopoverTrigger>
       </div>
-      <PopoverContent className="w-auto p-0" align="start">
+      <PopoverContent
+        className="w-auto p-0"
+        align="start"
+        // keep the caret in the field box / popup typing box — never
+        // steal focus to the popup content itself
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        // clicking back into the field box must NOT close the popup
+        onInteractOutside={(e) => {
+          if (wrapRef.current?.contains(e.target as Node)) e.preventDefault()
+        }}
+      >
+        {/* manual typing inside the popup — type directly or pick */}
+        <PopupTypeBox
+          ariaLabel={`${ariaLabel ?? 'Date'} — type manually`}
+          placeholder="Type 28-12-2026…"
+          value={popupText}
+          invalid={popupInvalid}
+          onChange={(v) => setDraft(v)}
+          onCommit={() => {
+            const iso = parseAd(popupText)
+            if (iso) { setDraft(null); onChange(iso) }
+            else if (popupText.trim() === '') { setDraft(null); onChange('') }
+            else setDraft(fmtAd(value))
+            setOpen(false)
+          }}
+          onEscape={() => { setDraft(null); setOpen(false) }}
+          onClear={() => { setDraft(null); onChange(''); setOpen(false) }}
+        />
         <Calendar
           mode="single"
-          selected={hasDate ? parsed! : undefined}
+          month={viewMonth}
+          onMonthChange={setViewMonth}
+          selected={draftIso ? new Date(`${draftIso}T00:00:00`) : (hasDate ? parsed! : undefined)}
           defaultMonth={hasDate ? parsed! : new Date()}
           captionLayout="dropdown"
           startMonth={new Date(1944, 0, 1)}
@@ -234,7 +353,7 @@ export function AdDateField({
             onChange(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`)
             setOpen(false)
           }}
-          className="rounded-md border"
+          className="rounded-md border-0"
         />
         <div className="flex justify-center border-t border-border p-1.5">
           <Button
@@ -273,9 +392,12 @@ export function BsCalendar({
     month: selected?.month ?? today.month,
   }))
 
-  // follow the selection when it changes from outside
+  // follow the selection when it changes from outside (compare values
+  // so identical months don't trigger extra renders)
   React.useEffect(() => {
-    if (selected) setView({ year: selected.year, month: selected.month })
+    if (selected) {
+      setView((v) => (v.year === selected.year && v.month === selected.month ? v : { year: selected.year, month: selected.month }))
+    }
   }, [selected])
 
   const step = (delta: number) => {
@@ -408,31 +530,35 @@ export function BsCalendar({
         })}
       </div>
 
-      {/* footer — equivalent AD date of the selection (or today) */}
-      <div className="mt-1.5 border-t border-border pt-1.5 text-center">
-        <p className="text-[10px] leading-relaxed text-muted-foreground">
-          {(selectedBs ?? (today.year === view.year && today.month === view.month ? today : null)) ? (
-            <>
-              {(() => {
-                const bs = selectedBs ?? today
-                const ad = bsToAD(bs.year, bs.month, bs.day)
-                return (
-                  <>
-                    <span className="font-medium text-foreground">
-                      {ad.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} (AD)
-                    </span>
-                    {holidaysThisMonth.get(bs.day) && (
-                      <span className="ml-1 text-orange-600 dark:text-orange-400">
-                        · {holidaysThisMonth.get(bs.day)!.nameEn}
-                      </span>
-                    )}
-                  </>
-                )
-              })()}
-            </>
-          ) : (
-            `Today: ${toNepaliDigits(today.year)} ${getNepaliMonthName(today.month)} ${toNepaliDigits(today.day)}`
-          )}
+      {/* footer — working आज / Today button + the equivalent AD date */}
+      <div className="mt-1.5 flex items-center justify-between gap-1 border-t border-border pt-1.5">
+        <button
+          type="button"
+          onClick={() => { setView({ year: today.year, month: today.month }); onSelect({ ...today }) }}
+          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-amber-700 transition-colors hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/50"
+          aria-label="Select today in Bikram Sambat"
+          title={`आज · Today — BS ${today.year}-${pad2(today.month)}-${pad2(today.day)}`}
+        >
+          <span aria-hidden>आज</span> · Today
+        </button>
+        <p className="truncate text-[10px] leading-relaxed text-muted-foreground">
+          {(() => {
+            const bs = selectedBs ?? (today.year === view.year && today.month === view.month ? today : null)
+            if (!bs) return `Today: ${toNepaliDigits(today.year)} ${getNepaliMonthName(today.month)} ${toNepaliDigits(today.day)}`
+            const ad = bsToAD(bs.year, bs.month, bs.day)
+            return (
+              <>
+                <span className="font-medium text-foreground">
+                  {ad.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} (AD)
+                </span>
+                {holidaysThisMonth.get(bs.day) && (
+                  <span className="ml-1 text-orange-600 dark:text-orange-400">
+                    · {holidaysThisMonth.get(bs.day)!.nameEn}
+                  </span>
+                )}
+              </>
+            )
+          })()}
         </p>
       </div>
     </div>
@@ -440,7 +566,9 @@ export function BsCalendar({
 }
 
 // ══════════════════════════════════════════════════════════════════
-// BS (miti) date field — typeable YYYY-MM-DD box + Nepali calendar
+// BS (miti) date field — typeable YYYY-MM-DD box + Nepali calendar.
+// Clicking ANYWHERE on the field opens the popup; the box keeps
+// taking manual typing while the popup is open.
 // ══════════════════════════════════════════════════════════════════
 export function BsDateField({
   miti,
@@ -448,6 +576,7 @@ export function BsDateField({
   disabled,
   invalid,
   placeholder = 'YYYY-MM-DD',
+  className,
   'aria-label': ariaLabel,
   id,
 }: {
@@ -456,19 +585,24 @@ export function BsDateField({
   disabled?: boolean
   invalid?: boolean
   placeholder?: string
+  className?: string
   id?: string
   'aria-label'?: string
 }) {
   const [open, setOpen] = React.useState(false)
   const [draft, setDraft] = React.useState<string | null>(null)
   const inputRef = React.useRef<HTMLInputElement>(null)
+  const wrapRef = React.useRef<HTMLDivElement>(null)
   const parsed = parseMiti(miti)
 
   // while editing the box shows the typed draft; otherwise the normalized
   // "YYYY-MM-DD" (or the raw invalid text so the user can fix it)
-  const display = draft ?? (parsed
-    ? `${parsed.year}-${pad2(parsed.month)}-${pad2(parsed.day)}`
-    : miti.trim())
+  const normalized = parsed ? `${parsed.year}-${pad2(parsed.month)}-${pad2(parsed.day)}` : miti.trim()
+  const display = draft ?? normalized
+  const popupText = draft ?? normalized
+  const popupInvalid = popupText.trim() !== '' && !parseBsFlexible(popupText)
+  // the calendar follows the typed draft live, else the committed miti
+  const draftBs = draft !== null ? parseBsFlexible(draft) : null
 
   /** Commit the typed text: parseable → normalized "YYYY-MM-DD" (both
    *  orientations accepted); unparseable → pass the raw text through so
@@ -488,9 +622,11 @@ export function BsDateField({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <div
+        ref={wrapRef}
         className={cn(
           'flex h-8 w-full items-stretch rounded-md border border-input bg-background text-xs text-foreground shadow-xs transition-colors focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
           invalid && 'border-red-400 focus-within:ring-red-400/50',
+          className,
         )}
       >
         <input
@@ -507,10 +643,13 @@ export function BsDateField({
           title={parsed
             ? `${getNepaliMonthName(parsed.month)} ${toNepaliDigits(parsed.day)}, ${toNepaliDigits(parsed.year)} BS · ${bsToIsoAd(parsed).split('-').reverse().join('-')}`
             : undefined}
+          // click on the field box → the Nepali calendar pops up
+          // immediately (the box itself stays typeable)
+          onClick={() => { if (!disabled) setOpen(true) }}
           onFocus={(e) => {
             if (disabled) return
             if (draft === null) {
-              setDraft(parsed ? `${parsed.year}-${pad2(parsed.month)}-${pad2(parsed.day)}` : miti.trim())
+              setDraft(normalized)
               requestAnimationFrame(() => e.target.select())
             }
           }}
@@ -520,10 +659,12 @@ export function BsDateField({
             if (e.key === 'Enter') {
               e.preventDefault()
               commit()
+              setOpen(false)
               inputRef.current?.blur()
             } else if (e.key === 'Escape') {
               e.preventDefault()
               setDraft(null)
+              setOpen(false)
               inputRef.current?.blur()
             }
           }}
@@ -540,9 +681,33 @@ export function BsDateField({
           </button>
         </PopoverTrigger>
       </div>
-      <PopoverContent className="w-auto p-3" align="start">
+      <PopoverContent
+        className="w-auto p-1.5"
+        align="start"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        onInteractOutside={(e) => {
+          if (wrapRef.current?.contains(e.target as Node)) e.preventDefault()
+        }}
+      >
+        {/* manual typing inside the popup — type directly or pick */}
+        <PopupTypeBox
+          ariaLabel={`${ariaLabel ?? 'Miti'} — type manually`}
+          placeholder="Type 2083-09-13…"
+          value={popupText}
+          invalid={popupInvalid}
+          onChange={(v) => setDraft(v)}
+          onCommit={() => {
+            const bs = parseBsFlexible(popupText)
+            if (bs) { setDraft(null); onChange(`${bs.year}-${pad2(bs.month)}-${pad2(bs.day)}`) }
+            else if (popupText.trim() === '') { setDraft(null); onChange('') }
+            else setDraft(normalized)
+            setOpen(false)
+          }}
+          onEscape={() => { setDraft(null); setOpen(false) }}
+          onClear={() => { setDraft(null); onChange(''); setOpen(false) }}
+        />
         <BsCalendar
-          selected={parsed}
+          selected={draftBs ?? parsed}
           onSelect={(bs) => {
             setDraft(null)
             onChange(`${bs.year}-${pad2(bs.month)}-${pad2(bs.day)}`)

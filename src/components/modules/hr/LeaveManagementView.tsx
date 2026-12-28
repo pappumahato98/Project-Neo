@@ -41,6 +41,7 @@ import { formatDate, toDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface LeaveEntry {
@@ -745,11 +746,17 @@ export function LeaveManagementView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>Start Date *</Label>
-                <Input type="date" value={formStartDate} onChange={(e) => setFormStartDate(e.target.value)} />
+                <AdDateField
+  value={formStartDate}
+  onChange={(v) => setFormStartDate(v)}
+/>
               </div>
               <div className="space-y-2">
                 <Label>End Date *</Label>
-                <Input type="date" value={formEndDate} onChange={(e) => setFormEndDate(e.target.value)} min={formStartDate || undefined} />
+                <AdDateField
+  value={formEndDate}
+  onChange={(v) => setFormEndDate(v)}
+/>
               </div>
             </div>
             {formDuration > 0 && (

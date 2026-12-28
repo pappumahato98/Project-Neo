@@ -34,6 +34,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ─────────────────────────────────────────────────────
 interface Grievance {
@@ -925,21 +926,37 @@ export function GrievancesView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Incident Date *</Label>
-                <Input type="date" className="h-8 text-xs" value={aFormIncidentDate} onChange={e => setAFormIncidentDate(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={aFormIncidentDate}
+  onChange={(v) => setAFormIncidentDate(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Action Date</Label>
-                <Input type="date" className="h-8 text-xs" value={aFormActionDate} onChange={e => setAFormActionDate(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={aFormActionDate}
+  onChange={(v) => setAFormActionDate(v)}
+/>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Effective From</Label>
-                <Input type="date" className="h-8 text-xs" value={aFormEffectiveFrom} onChange={e => setAFormEffectiveFrom(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={aFormEffectiveFrom}
+  onChange={(v) => setAFormEffectiveFrom(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Effective To</Label>
-                <Input type="date" className="h-8 text-xs" value={aFormEffectiveTo} onChange={e => setAFormEffectiveTo(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={aFormEffectiveTo}
+  onChange={(v) => setAFormEffectiveTo(v)}
+/>
               </div>
             </div>
             <div className="grid gap-1.5">

@@ -39,6 +39,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { EmptyState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   ALL_ITEMS_SCOPE, MENU_TYPE_LIST, mmFetch, OutletOption, scheduleSummary, toastApiError, useMenuInvalidation,
 } from './menu-manager-lib'
@@ -176,23 +177,21 @@ function MenuFormDialog({
           <div className="grid grid-cols-2 gap-2">
             <div className="space-y-1.5">
               <Label htmlFor="mm-menu-from" className="text-xs">Effective from</Label>
-              <Input
-                id="mm-menu-from"
-                type="date"
-                value={form.effectiveFrom}
-                onChange={(e) => setForm((f) => ({ ...f, effectiveFrom: e.target.value }))}
-                className="h-9 text-xs"
-              />
+              <AdDateField
+  id="mm-menu-from"
+  value={form.effectiveFrom}
+  className="h-9 text-xs"
+  onChange={(v) => setForm((f) => ({ ...f, effectiveFrom: v }))}
+/>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="mm-menu-to" className="text-xs">Effective to</Label>
-              <Input
-                id="mm-menu-to"
-                type="date"
-                value={form.effectiveTo}
-                onChange={(e) => setForm((f) => ({ ...f, effectiveTo: e.target.value }))}
-                className="h-9 text-xs"
-              />
+              <AdDateField
+  id="mm-menu-to"
+  value={form.effectiveTo}
+  className="h-9 text-xs"
+  onChange={(v) => setForm((f) => ({ ...f, effectiveTo: v }))}
+/>
             </div>
           </div>
         </div>

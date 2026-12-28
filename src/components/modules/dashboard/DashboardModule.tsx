@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { apiFetch } from '@/lib/api'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import { useQuery } from '@tanstack/react-query'
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -400,18 +401,16 @@ function DashboardHeader({
         {/* Custom date range */}
         {activeFilter === 'custom' && (
           <div className="flex items-center gap-1.5 rounded-full border px-3 py-1.5" style={{ borderColor: '#10B981', backgroundColor: '#ECFDF5' }}>
-            <input
-              type="date"
+            <AdDateField
               value={customFrom}
-              onChange={(e) => setCustomFrom(e.target.value)}
-              className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+              onChange={(v) => setCustomFrom(v)}
+              className="h-7 w-32 text-xs"
             />
             <span className="text-xs text-gray-400">→</span>
-            <input
-              type="date"
+            <AdDateField
               value={customTo}
-              onChange={(e) => setCustomTo(e.target.value)}
-              className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+              onChange={(v) => setCustomTo(v)}
+              className="h-7 w-32 text-xs"
             />
             {customFrom && customTo && (
               <button
@@ -484,18 +483,16 @@ function DashboardDateFilter({
       ))}
       {activeFilter === 'custom' && (
         <div className="flex items-center gap-1.5 rounded-full border px-3 py-1.5" style={{ borderColor: '#10B981', backgroundColor: '#ECFDF5' }}>
-          <input
-            type="date"
+          <AdDateField
             value={customFrom}
-            onChange={(e) => setCustomFrom(e.target.value)}
-            className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+            onChange={(v) => setCustomFrom(v)}
+            className="h-7 w-32 text-xs"
           />
           <span className="text-xs text-gray-400">→</span>
-          <input
-            type="date"
+          <AdDateField
             value={customTo}
-            onChange={(e) => setCustomTo(e.target.value)}
-            className="h-6 w-28 rounded border-0 bg-transparent text-xs text-gray-700 focus:outline-none focus:ring-0"
+            onChange={(v) => setCustomTo(v)}
+            className="h-7 w-32 text-xs"
           />
           {customFrom && customTo && (
             <button

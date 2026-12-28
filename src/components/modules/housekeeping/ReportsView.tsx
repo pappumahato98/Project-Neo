@@ -42,6 +42,7 @@ import {
   type HKMinibarTotals, type HKAttendantTotals,
 } from './reports-data'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 const TH = 'whitespace-nowrap px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
 const THR = 'whitespace-nowrap px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-muted-foreground'
@@ -136,26 +137,22 @@ export function ReportsView() {
 
         <div className="relative">
           <CalendarDays className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="date"
-            value={from}
-            max={todayStr()}
-            onChange={(e) => setFrom(e.target.value || todayStr())}
-            className="h-8 w-[150px] pl-8 text-xs"
-            aria-label="From date"
-          />
+          <AdDateField
+  value={from}
+  className="h-8 w-[150px] pl-8 text-xs"
+  aria-label="From date"
+  onChange={(v) => setFrom(v || todayStr())}
+/>
         </div>
         <span className="text-xs text-muted-foreground">→</span>
         <div className="relative">
           <CalendarDays className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="date"
-            value={to}
-            min={from}
-            onChange={(e) => setTo(e.target.value || todayStr())}
-            className="h-8 w-[150px] pl-8 text-xs"
-            aria-label="To date"
-          />
+          <AdDateField
+  value={to}
+  className="h-8 w-[150px] pl-8 text-xs"
+  aria-label="To date"
+  onChange={(v) => setTo(v || todayStr())}
+/>
         </div>
 
         {/* occupancy detail filter: room status */}

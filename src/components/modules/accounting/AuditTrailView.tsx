@@ -26,6 +26,7 @@ import {
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, PermissionDeniedState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface AuditEntry {
@@ -256,11 +257,19 @@ export function AuditTrailView() {
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
             <div className="space-y-1">
               <Label className="text-xs flex items-center gap-1"><CalendarDays className="h-3 w-3" />From</Label>
-              <Input type="date" value={startDate} onChange={e => { setStartDate(e.target.value); setPage(1) }} className="text-xs h-8" />
+              <AdDateField
+  value={startDate}
+  className="text-xs h-8"
+  onChange={(v) => { setStartDate(v); setPage(1) }}
+/>
             </div>
             <div className="space-y-1">
               <Label className="text-xs flex items-center gap-1"><CalendarDays className="h-3 w-3" />To</Label>
-              <Input type="date" value={endDate} onChange={e => { setEndDate(e.target.value); setPage(1) }} className="text-xs h-8" />
+              <AdDateField
+  value={endDate}
+  className="text-xs h-8"
+  onChange={(v) => { setEndDate(v); setPage(1) }}
+/>
             </div>
             <div className="space-y-1">
               <Label className="text-xs">Event Type</Label>

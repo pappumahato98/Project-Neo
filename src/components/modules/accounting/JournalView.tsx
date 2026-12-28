@@ -49,6 +49,7 @@ import {
 } from '@/components/ui/dialog'
 import { Calendar } from '@/components/ui/calendar'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────────
 interface Account {
@@ -770,9 +771,17 @@ export function JournalView() {
               <PopoverContent className="w-auto p-3" align="start">
                 <div className="space-y-2">
                   <Label className="text-xs">Start Date</Label>
-                  <Input type="date" className="h-8 text-xs" value={startDate} onChange={e => { setStartDate(e.target.value); setPage(1) }} />
+                  <AdDateField
+  className="h-8 text-xs"
+  value={startDate}
+  onChange={(v) => { setStartDate(v); setPage(1) }}
+/>
                   <Label className="text-xs">End Date</Label>
-                  <Input type="date" className="h-8 text-xs" value={endDate} onChange={e => { setEndDate(e.target.value); setPage(1) }} />
+                  <AdDateField
+  className="h-8 text-xs"
+  value={endDate}
+  onChange={(v) => { setEndDate(v); setPage(1) }}
+/>
                   {(startDate || endDate) && (
                     <Button variant="ghost" size="sm" className="h-7 text-[11px]" onClick={() => { setStartDate(''); setEndDate(''); setPage(1) }}>Clear dates</Button>
                   )}

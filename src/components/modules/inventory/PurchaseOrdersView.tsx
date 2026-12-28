@@ -34,6 +34,7 @@ import { cn, formatNPR } from '@/lib/utils'
 import { formatDateShort, formatDateTime } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, NoResultsInline, SuccessDialog } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   SortProvider, SortHeader, useTableSort, sortRows,
   usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
@@ -679,15 +680,19 @@ export function PurchaseOrdersView() {
                 ))}
               </SelectContent>
             </Select>
-            <Input
-              type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
-              aria-label="From date" className="h-7 w-[135px] text-xs"
-            />
+            <AdDateField
+  value={dateFrom}
+  aria-label="From date"
+  className="h-7 w-[135px] text-xs"
+  onChange={(v) => setDateFrom(v)}
+/>
             <span className="text-xs text-muted-foreground">→</span>
-            <Input
-              type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
-              aria-label="To date" className="h-7 w-[135px] text-xs"
-            />
+            <AdDateField
+  value={dateTo}
+  aria-label="To date"
+  className="h-7 w-[135px] text-xs"
+  onChange={(v) => setDateTo(v)}
+/>
           </div>
 
           {/* Active filter chips */}
@@ -974,11 +979,10 @@ export function PurchaseOrdersView() {
               </div>
               <div className="space-y-2">
                 <Label>Expected Delivery</Label>
-                <Input
-                  type="date"
-                  value={form.expectedDelivery}
-                  onChange={(e) => setForm((f) => ({ ...f, expectedDelivery: e.target.value }))}
-                />
+                <AdDateField
+  value={form.expectedDelivery}
+  onChange={(v) => setForm((f) => ({ ...f, expectedDelivery: v }))}
+/>
               </div>
             </div>
 

@@ -25,6 +25,7 @@ import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, LoadingState, NoResultsState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface RecAccount {
@@ -364,7 +365,11 @@ export function ReconciliationView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Statement Date *</Label>
-                <Input className="h-8 text-xs" type="date" value={formStatementDate} onChange={e => setFormStatementDate(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={formStatementDate}
+  onChange={(v) => setFormStatementDate(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Statement Balance (NPR) *</Label>

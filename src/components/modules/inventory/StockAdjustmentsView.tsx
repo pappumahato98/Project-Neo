@@ -26,6 +26,7 @@ import {
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   SortProvider, SortHeader, useTableSort, sortRows,
   usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
@@ -405,17 +406,19 @@ export function StockAdjustmentsView() {
           </SelectContent>
         </Select>
 
-        <Input
-          type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)}
-          aria-label="From date"
-          className="h-7 w-[135px] text-xs"
-        />
+        <AdDateField
+  value={dateFrom}
+  aria-label="From date"
+  className="h-7 w-[135px] text-xs"
+  onChange={(v) => setDateFrom(v)}
+/>
         <span className="text-xs text-muted-foreground">→</span>
-        <Input
-          type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)}
-          aria-label="To date"
-          className="h-7 w-[135px] text-xs"
-        />
+        <AdDateField
+  value={dateTo}
+  aria-label="To date"
+  className="h-7 w-[135px] text-xs"
+  onChange={(v) => setDateTo(v)}
+/>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <Button

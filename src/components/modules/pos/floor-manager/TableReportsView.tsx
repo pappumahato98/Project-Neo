@@ -40,6 +40,7 @@ import { EmptyState, ErrorState } from '@/components/shared/states'
 import { usePropertyStore } from '@/lib/store'
 import { formatNPR } from '@/lib/nepal-standards'
 import type { TableReportsResponse } from '@/lib/pos-admin-types'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import { deriveOutlets, minsLabel, useFloorPlan, useTableReports } from './floor-manager-data'
 
 const ALL = '__all__'
@@ -182,23 +183,21 @@ export function TableReportsView() {
       <div className="flex flex-wrap items-end gap-2 rounded-xl border bg-card p-2.5">
         <div className="space-y-1">
           <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">From</Label>
-          <Input
-            type="date"
-            value={fromStr}
-            onChange={(e) => setFromStr(e.target.value)}
-            className="h-8 w-36 text-xs"
-            aria-label="From date"
-          />
+          <AdDateField
+  value={fromStr}
+  className="h-8 w-36 text-xs"
+  aria-label="From date"
+  onChange={(v) => setFromStr(v)}
+/>
         </div>
         <div className="space-y-1">
           <Label className="text-[10px] uppercase tracking-wide text-muted-foreground">To</Label>
-          <Input
-            type="date"
-            value={toStr}
-            onChange={(e) => setToStr(e.target.value)}
-            className="h-8 w-36 text-xs"
-            aria-label="To date"
-          />
+          <AdDateField
+  value={toStr}
+  className="h-8 w-36 text-xs"
+  aria-label="To date"
+  onChange={(v) => setToStr(v)}
+/>
         </div>
         <div className="flex gap-1">
           {(['today', 'yesterday', '7d', '30d'] as const).map((k) => (

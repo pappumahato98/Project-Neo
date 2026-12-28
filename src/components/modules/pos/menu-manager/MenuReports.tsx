@@ -29,6 +29,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
 import { EmptyState, ErrorState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
@@ -172,23 +173,21 @@ export function MenuReports({ outlets, pid }: { outlets: OutletOption[]; pid: st
         </p>
         <div className="space-y-1">
           <Label htmlFor="mm-r-from" className="text-[10px] text-muted-foreground">From</Label>
-          <Input
-            id="mm-r-from"
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            className="h-8 w-[136px] text-xs"
-          />
+          <AdDateField
+  id="mm-r-from"
+  value={from}
+  className="h-8 w-[136px] text-xs"
+  onChange={(v) => setFrom(v)}
+/>
         </div>
         <div className="space-y-1">
           <Label htmlFor="mm-r-to" className="text-[10px] text-muted-foreground">To</Label>
-          <Input
-            id="mm-r-to"
-            type="date"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            className="h-8 w-[136px] text-xs"
-          />
+          <AdDateField
+  id="mm-r-to"
+  value={to}
+  className="h-8 w-[136px] text-xs"
+  onChange={(v) => setTo(v)}
+/>
         </div>
         <div className="space-y-1">
           <Label className="text-[10px] text-muted-foreground">Outlet</Label>

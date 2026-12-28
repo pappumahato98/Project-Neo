@@ -33,6 +33,7 @@ import { useState, useMemo } from 'react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, LoadingState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -1407,7 +1408,11 @@ export function FixedAssetsView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Purchase Date *</Label>
-                <Input className="h-8 text-xs" type="date" value={formPurchaseDate} onChange={e => setFormPurchaseDate(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={formPurchaseDate}
+  onChange={(v) => setFormPurchaseDate(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Purchase Cost (NPR) *</Label>
@@ -1570,7 +1575,11 @@ export function FixedAssetsView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Disposal Date *</Label>
-                <Input className="h-8 text-xs" type="date" value={disposalDate} onChange={e => setDisposalDate(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={disposalDate}
+  onChange={(v) => setDisposalDate(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Disposal Value (NPR) *</Label>

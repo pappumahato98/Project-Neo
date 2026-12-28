@@ -42,6 +42,7 @@ import {
   Search,
 } from 'lucide-react'
 import { EmptyState, LoadingState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -1003,21 +1004,19 @@ export function FinancialReportsView() {
               <>
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-muted-foreground">Start Date</label>
-                  <Input
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-[160px] h-9 text-sm"
-                  />
+                  <AdDateField
+  value={startDate}
+  className="w-[160px] h-9 text-sm"
+  onChange={(v) => setStartDate(v)}
+/>
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-muted-foreground">End Date</label>
-                  <Input
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="w-[160px] h-9 text-sm"
-                  />
+                  <AdDateField
+  value={endDate}
+  className="w-[160px] h-9 text-sm"
+  onChange={(v) => setEndDate(v)}
+/>
                 </div>
               </>
             )}
@@ -1028,12 +1027,11 @@ export function FinancialReportsView() {
                 <label className="text-xs font-medium text-muted-foreground">
                   {currentOption.id === 'night-audit' ? 'Audit Date' : 'As of Date'}
                 </label>
-                <Input
-                  type="date"
-                  value={singleDate}
-                  onChange={(e) => setSingleDate(e.target.value)}
-                  className="w-[160px] h-9 text-sm"
-                />
+                <AdDateField
+  value={singleDate}
+  className="w-[160px] h-9 text-sm"
+  onChange={(v) => setSingleDate(v)}
+/>
               </div>
             )}
 

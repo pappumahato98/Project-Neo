@@ -49,6 +49,7 @@ import { RoomTypeBedBadge } from '@/components/shared/room-type-bed-badge'
 import { EmptyState, ErrorState } from '@/components/shared/states'
 import { cn } from '@/lib/utils'
 import { useEnterSubmit } from '@/hooks/use-enter-submit'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import { toast } from 'sonner'
 import {
   format,
@@ -1182,15 +1183,18 @@ export function ReservationCalendarView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Check-in</Label>
-                <Input type="date" value={newResForm.checkIn} disabled />
+                <AdDateField
+                  value={newResForm.checkIn}
+                  onChange={(v) => setNewResForm({ ...newResForm, checkIn: v })}
+                  disabled
+                />
               </div>
               <div className="space-y-1">
                 <Label>Check-out</Label>
-                <Input
-                  type="date"
-                  value={newResForm.checkOut}
-                  onChange={(e) => setNewResForm({ ...newResForm, checkOut: e.target.value })}
-                />
+                <AdDateField
+  value={newResForm.checkOut}
+  onChange={(v) => setNewResForm({ ...newResForm, checkOut: v })}
+/>
               </div>
             </div>
 

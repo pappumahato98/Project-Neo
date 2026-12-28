@@ -20,6 +20,7 @@ import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, LoadingState, NoResultsState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -684,21 +685,19 @@ export function LedgerView() {
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-xs text-muted-foreground">Start Date</Label>
-              <Input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="h-8 text-xs w-[150px]"
-              />
+              <AdDateField
+  value={startDate}
+  className="h-8 text-xs w-[150px]"
+  onChange={(v) => setStartDate(v)}
+/>
             </div>
             <div className="flex flex-col gap-1">
               <Label className="text-xs text-muted-foreground">End Date</Label>
-              <Input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="h-8 text-xs w-[150px]"
-              />
+              <AdDateField
+  value={endDate}
+  className="h-8 text-xs w-[150px]"
+  onChange={(v) => setEndDate(v)}
+/>
             </div>
             <div className="flex gap-1.5 ml-auto">
               <Button variant="outline" size="sm" className="h-8 text-xs" onClick={exportStatementCSV} disabled={!statementData || statementData.lines.length === 0}>

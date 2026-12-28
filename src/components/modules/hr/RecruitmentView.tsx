@@ -26,6 +26,7 @@ import { formatNPR } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 interface Application {
   id: string
@@ -315,7 +316,11 @@ export function RecruitmentView() {
                   </div>
                   <div className="grid gap-1.5">
                     <Label className="text-xs">Deadline</Label>
-                    <Input type="date" value={formDeadline} onChange={(e) => setFormDeadline(e.target.value)} className="h-8 text-xs" />
+                    <AdDateField
+  value={formDeadline}
+  className="h-8 text-xs"
+  onChange={(v) => setFormDeadline(v)}
+/>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">

@@ -26,6 +26,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, LoadingState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ─── Types ─────────────────────────────────────────────────────────
 
@@ -575,7 +576,10 @@ export function SecretsManagementView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label className="text-xs">Expiration (optional)</Label>
-                <Input type="date" value={fExpiry} onChange={e => setFExpiry(e.target.value)} />
+                <AdDateField
+  value={fExpiry}
+  onChange={(v) => setFExpiry(v)}
+/>
               </div>
               <div className="space-y-2">
                 <Label className="text-xs">Description (optional)</Label>

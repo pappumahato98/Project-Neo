@@ -22,6 +22,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { useQuery } from '@tanstack/react-query'
 import { formatNPR, timeAgo } from './pos-types'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ─── Types ────────────────────────────────────────────────────────────
 interface HistoryOrder {
@@ -256,12 +257,11 @@ export default function OrderHistoryView() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div className="flex items-center gap-2">
           <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            type="date"
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-            className="w-48 h-7 text-xs"
-          />
+          <AdDateField
+  value={dateFilter}
+  className="w-48 h-7 text-xs"
+  onChange={(v) => setDateFilter(v)}
+/>
         </div>
         <div className="flex items-center gap-2">
           <Filter className="h-3.5 w-3.5 text-muted-foreground" />

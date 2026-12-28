@@ -39,6 +39,7 @@ import {
   BS_YEAR_MIN, BS_YEAR_MAX,
 } from '@/lib/nepali-calendar'
 import { NEPAL_PROVINCES, getDistrictsByProvince } from '@/lib/nepal-address'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import { toast } from 'sonner'
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -633,12 +634,11 @@ export function NepalStandardsTab() {
           {converterMode === 'ad2bs' ? (
             <>
               <SettingRow icon={Calendar} label="AD Date" description="Enter a Gregorian date">
-                <Input
-                  type="date"
-                  value={converterInput}
-                  onChange={(e) => setConverterInput(e.target.value)}
-                  className="w-36 h-8 text-xs"
-                />
+                <AdDateField
+  value={converterInput}
+  className="w-36 h-8 text-xs"
+  onChange={(v) => setConverterInput(v)}
+/>
               </SettingRow>
               {ad2bsResult && (
                 <PreviewBox label="Conversion Result">

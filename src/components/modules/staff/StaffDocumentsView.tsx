@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface StaffDoc {
@@ -292,7 +293,7 @@ export function StaffDocumentsView() {
               </div>
               <div className="space-y-2">
                 <label className="text-sm font-medium">Expiry Date</label>
-                <Input type="date" />
+                <AdDateField value="" onChange={() => {}} />
               </div>
             </div>
             <div className="space-y-2">

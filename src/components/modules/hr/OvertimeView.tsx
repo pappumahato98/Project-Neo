@@ -34,6 +34,7 @@ import {
 import { formatNPR, cn } from '@/lib/utils'
 import { exportToExcel } from '@/lib/export-excel'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface OvertimeEntry {
@@ -581,7 +582,10 @@ export function OvertimeView() {
             </div>
             <div className="space-y-2">
               <Label>Date *</Label>
-              <Input type="date" value={formDate} onChange={(e) => setFormDate(e.target.value)} />
+              <AdDateField
+  value={formDate}
+  onChange={(v) => setFormDate(v)}
+/>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">

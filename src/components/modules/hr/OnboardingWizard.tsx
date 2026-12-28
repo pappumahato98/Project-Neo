@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { formatNPR, cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ─── Constants ──────────────────────────────────────────────────────────
 
@@ -318,12 +319,11 @@ function PersonalInfoStep({
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Date of Birth</Label>
-            <Input
-              type="date"
-              value={data.dateOfBirth}
-              onChange={(e) => onChange('dateOfBirth', e.target.value)}
-              className="h-8 text-sm"
-            />
+            <AdDateField
+  value={data.dateOfBirth}
+  className="h-8 text-sm"
+  onChange={(v) => onChange('dateOfBirth', v)}
+/>
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Gender <span className="text-red-500">*</span></Label>
@@ -446,12 +446,11 @@ function JobDetailsStep({
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Start Date <span className="text-red-500">*</span></Label>
-            <Input
-              type="date"
-              value={data.startDate}
-              onChange={(e) => onChange('startDate', e.target.value)}
-              className="h-8 text-sm"
-            />
+            <AdDateField
+  value={data.startDate}
+  className="h-8 text-sm"
+  onChange={(v) => onChange('startDate', v)}
+/>
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs">Probation Period (months)</Label>

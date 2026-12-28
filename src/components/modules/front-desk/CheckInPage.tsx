@@ -26,6 +26,7 @@ import { SuccessDialog } from '@/components/shared/states'
 import { formatDate, formatCurrency, getTodayString, nightsBetween, toDateOnly } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useNavigationStore, useSettingsStore, useAuthStore, useFolioContextStore, useGuestLedgerContextStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import { RoomRatePostingDialog } from './RoomRatePostingDialog'
 
 // ─── Constants ──────────────────────────────────────────────────────────
@@ -1099,20 +1100,17 @@ export function CheckInPage() {
                     </div>
                     <div className="space-y-1.5">
                       <Label>Check-in Date</Label>
-                      <Input
-                        type="date"
-                        value={checkInDate}
-                        onChange={(e) => setCheckInDate(e.target.value)}
-                      />
+                      <AdDateField
+  value={checkInDate}
+  onChange={(v) => setCheckInDate(v)}
+/>
                     </div>
                     <div className="space-y-1.5">
                       <Label>Check-out Date</Label>
-                      <Input
-                        type="date"
-                        value={checkOutDate}
-                        onChange={(e) => setCheckOutDate(e.target.value)}
-                        min={checkInDate}
-                      />
+                      <AdDateField
+  value={checkOutDate}
+  onChange={(v) => setCheckOutDate(v)}
+/>
                     </div>
                   </div>
 
@@ -1244,19 +1242,17 @@ export function CheckInPage() {
                     </div>
                     <div className="space-y-1.5">
                       <Label>Issue Date</Label>
-                      <Input
-                        type="date"
-                        value={docForm.issueDate}
-                        onChange={(e) => setDocForm(prev => ({ ...prev, issueDate: e.target.value }))}
-                      />
+                      <AdDateField
+  value={docForm.issueDate}
+  onChange={(v) => setDocForm(prev => ({ ...prev, issueDate: v }))}
+/>
                     </div>
                     <div className="space-y-1.5">
                       <Label>Expiry Date</Label>
-                      <Input
-                        type="date"
-                        value={docForm.expiryDate}
-                        onChange={(e) => setDocForm(prev => ({ ...prev, expiryDate: e.target.value }))}
-                      />
+                      <AdDateField
+  value={docForm.expiryDate}
+  onChange={(v) => setDocForm(prev => ({ ...prev, expiryDate: v }))}
+/>
                     </div>
                     <div className="space-y-1.5 sm:col-span-2">
                       <Label>Issuing Authority</Label>

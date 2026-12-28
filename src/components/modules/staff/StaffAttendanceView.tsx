@@ -18,6 +18,7 @@ import {
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
@@ -166,12 +167,11 @@ export function StaffAttendanceView() {
             ))}
           </SelectContent>
         </Select>
-        <Input
-          type="date"
-          value={dateFilter}
-          onChange={(e) => setDateFilter(e.target.value)}
-          className="w-full sm:w-44"
-        />
+        <AdDateField
+  value={dateFilter}
+  className="w-full sm:w-44"
+  onChange={(v) => setDateFilter(v)}
+/>
       </div>
 
       {/* KPI Cards */}

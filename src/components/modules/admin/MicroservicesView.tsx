@@ -50,6 +50,7 @@ import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ─── API contract types (GET/POST /api/microservices) ───────────────────
 
@@ -1004,33 +1005,30 @@ export function MicroservicesView() {
             {needsDate && (
               <div className="space-y-2">
                 <Label htmlFor="report-date">Business date</Label>
-                <Input
-                  id="report-date"
-                  type="date"
-                  value={reportDate}
-                  onChange={e => setReportDate(e.target.value)}
-                />
+                <AdDateField
+  id="report-date"
+  value={reportDate}
+  onChange={(v) => setReportDate(v)}
+/>
               </div>
             )}
             {needsRange && (
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2">
                   <Label htmlFor="report-from">From</Label>
-                  <Input
-                    id="report-from"
-                    type="date"
-                    value={reportFrom}
-                    onChange={e => setReportFrom(e.target.value)}
-                  />
+                  <AdDateField
+  id="report-from"
+  value={reportFrom}
+  onChange={(v) => setReportFrom(v)}
+/>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="report-to">To</Label>
-                  <Input
-                    id="report-to"
-                    type="date"
-                    value={reportTo}
-                    onChange={e => setReportTo(e.target.value)}
-                  />
+                  <AdDateField
+  id="report-to"
+  value={reportTo}
+  onChange={(v) => setReportTo(v)}
+/>
                 </div>
               </div>
             )}

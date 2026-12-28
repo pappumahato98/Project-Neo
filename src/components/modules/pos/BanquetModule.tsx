@@ -83,6 +83,7 @@ import { StatusBadge } from '@/components/shared/status-badge'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
 import { GuestProfileFormDialog } from '@/components/shared/guest-profile-form'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import { timeAgo } from './pos-types'
 import { BanquetReportsView } from './BanquetReportsView'
 
@@ -2543,13 +2544,12 @@ function BeoEditorDialog({
           </div>
           <div className="flex items-center gap-1.5">
             <Label htmlFor="beo-date" className="text-[11px] text-muted-foreground">Date</Label>
-            <Input
-              id="beo-date"
-              type="date"
-              value={orderDate}
-              onChange={(e) => setOrderDate(e.target.value)}
-              className="h-8 w-[150px] rounded-lg text-xs"
-            />
+            <AdDateField
+  id="beo-date"
+  value={orderDate}
+  className="h-8 w-[150px] rounded-lg text-xs"
+  onChange={(v) => setOrderDate(v)}
+/>
           </div>
           <span className="ml-auto text-[13px] font-bold tabular-nums">
             Total: <span className="text-orange-600">{formatNPR(round2(total))}</span>

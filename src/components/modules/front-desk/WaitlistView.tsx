@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/table'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   EmptyState, ErrorState, FieldError, LoadingState, NoResultsState, ValidationSummary,
 } from '@/components/shared/states'
@@ -546,12 +547,20 @@ export function WaitlistView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Check-In *</Label>
-                <Input type="date" value={formCheckIn} onChange={(e) => setFormCheckIn(e.target.value)} className="h-8 text-sm" aria-invalid={!!formErrors.checkIn} />
+                <AdDateField
+  value={formCheckIn}
+  className="h-8 text-sm"
+  onChange={(v) => setFormCheckIn(v)}
+/>
                 <FieldError>{formErrors.checkIn}</FieldError>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Check-Out *</Label>
-                <Input type="date" value={formCheckOut} onChange={(e) => setFormCheckOut(e.target.value)} className="h-8 text-sm" aria-invalid={!!formErrors.checkOut} />
+                <AdDateField
+  value={formCheckOut}
+  className="h-8 text-sm"
+  onChange={(v) => setFormCheckOut(v)}
+/>
                 <FieldError>{formErrors.checkOut}</FieldError>
               </div>
             </div>
@@ -625,11 +634,19 @@ export function WaitlistView() {
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Check-In</Label>
-                <Input type="date" value={formCheckIn} onChange={(e) => setFormCheckIn(e.target.value)} className="h-8 text-sm" />
+                <AdDateField
+  value={formCheckIn}
+  className="h-8 text-sm"
+  onChange={(v) => setFormCheckIn(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Check-Out</Label>
-                <Input type="date" value={formCheckOut} onChange={(e) => setFormCheckOut(e.target.value)} className="h-8 text-sm" />
+                <AdDateField
+  value={formCheckOut}
+  className="h-8 text-sm"
+  onChange={(v) => setFormCheckOut(v)}
+/>
               </div>
             </div>
             <div className="grid grid-cols-3 gap-3">

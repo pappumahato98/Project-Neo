@@ -53,6 +53,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AvatarPicker } from '@/components/shared/avatar-picker'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ─── Helpers ────────────────────────────────────────────────────
 // Local date formatters (en-GB / DD-MM-YYYY)
@@ -557,12 +558,11 @@ function PersonalInfoTab() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="dob">Date of Birth</Label>
-              <Input
-                id="dob"
-                type="date"
-                value={formData.dateOfBirth}
-                onChange={(e) => handleChange('dateOfBirth', e.target.value)}
-              />
+              <AdDateField
+  id="dob"
+  value={formData.dateOfBirth}
+  onChange={(v) => handleChange('dateOfBirth', v)}
+/>
             </div>
             <div className="space-y-2">
               <Label htmlFor="gender">Gender</Label>

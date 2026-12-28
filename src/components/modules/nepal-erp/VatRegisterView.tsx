@@ -55,6 +55,7 @@ import {
 } from '@/lib/nepal-standards'
 import { useAuthStore } from '@/lib/store'
 import { EmptyState, LoadingState, ErrorState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -297,27 +298,25 @@ function RegisterSection({
           <Label htmlFor={`vat-from-${registerType}`} className="text-xs">
             From
           </Label>
-          <Input
-            id={`vat-from-${registerType}`}
-            type="date"
-            className="h-9 w-40 text-xs"
-            value={fromDraft}
-            onChange={(e) => onFromDraftChange(e.target.value)}
-            aria-label="Period start date"
-          />
+          <AdDateField
+  id={`vat-from-${registerType}`}
+  className="h-9 w-40 text-xs"
+  value={fromDraft}
+  aria-label="Period start date"
+  onChange={(v) => onFromDraftChange(v)}
+/>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor={`vat-to-${registerType}`} className="text-xs">
             To
           </Label>
-          <Input
-            id={`vat-to-${registerType}`}
-            type="date"
-            className="h-9 w-40 text-xs"
-            value={toDraft}
-            onChange={(e) => onToDraftChange(e.target.value)}
-            aria-label="Period end date"
-          />
+          <AdDateField
+  id={`vat-to-${registerType}`}
+  className="h-9 w-40 text-xs"
+  value={toDraft}
+  aria-label="Period end date"
+  onChange={(v) => onToDraftChange(v)}
+/>
         </div>
         {extraFilters}
         <Button

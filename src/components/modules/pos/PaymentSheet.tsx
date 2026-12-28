@@ -33,6 +33,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { AnimatedCheck, FieldError } from '@/components/shared/states'
 import { jumpToInvalidFields } from '@/components/shared/form-field'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from '@/components/ui/dialog'
@@ -604,7 +605,12 @@ export function PaymentSheet({
                               </div>
                               <div className="space-y-1">
                                 <Label htmlFor="pay-credit-due" className="text-[11px] text-muted-foreground">Due date</Label>
-                                <Input id="pay-credit-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="h-9" />
+                                <AdDateField
+  id="pay-credit-due"
+  value={dueDate}
+  className="h-9"
+  onChange={(v) => setDueDate(v)}
+/>
                               </div>
                             </div>
                           </>

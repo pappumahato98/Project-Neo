@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ─────────────────────────────────────────────────────
 interface EmployeeDocument {
@@ -691,11 +692,19 @@ export function EmployeeDocumentsView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Issue Date</Label>
-                <Input type="date" className="h-8 text-xs" value={formIssueDate} onChange={e => setFormIssueDate(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={formIssueDate}
+  onChange={(v) => setFormIssueDate(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Expiry Date</Label>
-                <Input type="date" className="h-8 text-xs" value={formExpiryDate} onChange={e => setFormExpiryDate(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={formExpiryDate}
+  onChange={(v) => setFormExpiryDate(v)}
+/>
               </div>
             </div>
             <div className="grid gap-1.5">

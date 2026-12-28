@@ -37,6 +37,7 @@ import { formatCurrency, formatDate, getTodayString, nightsBetween } from '@/lib
 import { useAuthStore, useNavigationStore, useSettingsStore } from '@/lib/store'
 import { cn } from '@/lib/utils'
 import { apiFetch } from '@/lib/api'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ─── Types ───────────────────────────────────────────────────────────────
 
@@ -722,29 +723,26 @@ export function GroupCheckInView() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="group-check-in-date">Check-in date</Label>
-                <Input
-                  id="group-check-in-date"
-                  type="date"
-                  value={checkIn}
-                  onChange={(e) => {
-                    const next = e.target.value
+                <AdDateField
+  id="group-check-in-date"
+  value={checkIn}
+  onChange={(v) => {
+                    const next = v
                     setCheckIn(next)
                     // Keep check-out at least one night after check-in
                     if (next && checkOut && next >= checkOut) {
                       setCheckOut(addDaysLocal(next, 1))
                     }
                   }}
-                />
+/>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="group-check-out-date">Check-out date</Label>
-                <Input
-                  id="group-check-out-date"
-                  type="date"
-                  value={checkOut}
-                  min={checkIn ? addDaysLocal(checkIn, 1) : undefined}
-                  onChange={(e) => setCheckOut(e.target.value)}
-                />
+                <AdDateField
+  id="group-check-out-date"
+  value={checkOut}
+  onChange={(v) => setCheckOut(v)}
+/>
               </div>
             </div>
           </CardContent>

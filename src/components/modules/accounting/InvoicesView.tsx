@@ -25,6 +25,7 @@ import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, LoadingState, NoResultsState, SuccessDialog } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface LineItem {
@@ -280,8 +281,18 @@ export function InvoicesView() {
             <SelectItem value="Cancelled">Cancelled</SelectItem>
           </SelectContent>
         </Select>
-        <Input className="h-7 text-xs w-32" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} placeholder="Start" />
-        <Input className="h-7 text-xs w-32" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} placeholder="End" />
+        <AdDateField
+  className="h-7 text-xs w-32"
+  value={startDate}
+  placeholder="Start"
+  onChange={(v) => setStartDate(v)}
+/>
+        <AdDateField
+  className="h-7 text-xs w-32"
+  value={endDate}
+  placeholder="End"
+  onChange={(v) => setEndDate(v)}
+/>
         {(typeFilter || statusFilter || searchQuery || startDate || endDate) && (
           <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => { setTypeFilter(''); setStatusFilter(''); setSearchQuery(''); setStartDate(''); setEndDate('') }}>Clear</Button>
         )}
@@ -459,11 +470,19 @@ export function InvoicesView() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="grid gap-1.5 col-span-1">
                 <Label className="text-xs">Date</Label>
-                <Input className="h-8 text-xs" type="date" value={formDate} onChange={e => setFormDate(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={formDate}
+  onChange={(v) => setFormDate(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Due Date</Label>
-                <Input className="h-8 text-xs" type="date" value={formDueDate} onChange={e => setFormDueDate(e.target.value)} />
+                <AdDateField
+  className="h-8 text-xs"
+  value={formDueDate}
+  onChange={(v) => setFormDueDate(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">Customer/Vendor</Label>

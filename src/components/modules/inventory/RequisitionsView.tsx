@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils'
 import { formatDateShort, formatDateTime } from '@/lib/format'
 import { usePropertyStore, useAuthStore, useNavigationStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   SortProvider, SortHeader, useTableSort, sortRows,
   usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
@@ -1043,7 +1044,10 @@ export function RequisitionsView() {
 
               <div className="space-y-2">
                 <Label>Expected Delivery (optional)</Label>
-                <Input type="date" value={poExpected} onChange={(e) => setPoExpected(e.target.value)} />
+                <AdDateField
+  value={poExpected}
+  onChange={(v) => setPoExpected(v)}
+/>
               </div>
             </div>
           )}

@@ -29,6 +29,7 @@ import {
 import { formatCurrency, formatDateShort } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface Employee {
@@ -662,7 +663,11 @@ export function EmployeesView() {
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Hire Date</Label>
-                <Input type="date" value={form.hireDate} onChange={(e) => setForm({ ...form, hireDate: e.target.value })} className="h-8 text-xs" />
+                <AdDateField
+  value={form.hireDate}
+  className="h-8 text-xs"
+  onChange={(v) => setForm({ ...form, hireDate: v })}
+/>
               </div>
             </div>
           </div>

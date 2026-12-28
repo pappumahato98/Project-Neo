@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useDailySales, downloadCsv, fmt, type DailySalesData } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 const PAYMENT_META: Record<string, { label: string; icon: React.ElementType; color: string }> = {
   cash: { label: 'Cash', icon: Banknote, color: 'bg-emerald-500' },
@@ -70,13 +71,11 @@ export function SalesReportView() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative">
           <CalendarDays className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="date"
-            value={date}
-            max={today()}
-            onChange={(e) => setDate(e.target.value)}
-            className="h-8 w-[170px] pl-8 text-xs"
-          />
+          <AdDateField
+  value={date}
+  className="h-8 w-[170px] pl-8 text-xs"
+  onChange={(v) => setDate(v)}
+/>
         </div>
         <div className="flex gap-1.5">
           {[1, 2, 3].map((d) => {

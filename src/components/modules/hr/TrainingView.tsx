@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 import { formatDate } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 interface Enrollment {
   id: string
@@ -225,7 +226,11 @@ export function TrainingView() {
                 <div className="grid grid-cols-2 gap-2">
                   <div className="grid gap-1.5">
                     <Label className="text-xs">Date *</Label>
-                    <Input type="date" value={formDate} onChange={(e) => setFormDate(e.target.value)} className="h-8 text-xs" />
+                    <AdDateField
+  value={formDate}
+  className="h-8 text-xs"
+  onChange={(v) => setFormDate(v)}
+/>
                   </div>
                   <div className="grid gap-1.5">
                     <Label className="text-xs">Max Capacity *</Label>

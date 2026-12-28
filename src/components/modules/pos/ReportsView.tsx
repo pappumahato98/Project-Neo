@@ -71,6 +71,7 @@ import {
   type PosOutlet,
 } from './pos-data'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 const ANALYZER_ENTRY = { id: 'analyzer' as const, label: 'Ticket Analyzer', hint: 'Ticket timing & server performance' }
 
@@ -273,27 +274,22 @@ export function ReportsView({ active = true }: { active?: boolean }) {
           <>
             <div className="relative">
               <CalendarDays className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="date"
-                value={from}
-                max={todayStr()}
-                onChange={(e) => setFrom(e.target.value || todayStr())}
-                className="h-8 w-[150px] pl-8 text-xs"
-                aria-label="From date"
-              />
+              <AdDateField
+  value={from}
+  className="h-8 w-[150px] pl-8 text-xs"
+  aria-label="From date"
+  onChange={(v) => setFrom(v || todayStr())}
+/>
             </div>
             <span className="text-xs text-muted-foreground">→</span>
             <div className="relative">
               <CalendarDays className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="date"
-                value={to}
-                min={from}
-                max={todayStr()}
-                onChange={(e) => setTo(e.target.value || todayStr())}
-                className="h-8 w-[150px] pl-8 text-xs"
-                aria-label="To date"
-              />
+              <AdDateField
+  value={to}
+  className="h-8 w-[150px] pl-8 text-xs"
+  aria-label="To date"
+  onChange={(v) => setTo(v || todayStr())}
+/>
             </div>
           </>
         )}
@@ -770,14 +766,12 @@ function DailyPanel({ pid, active = true }: { pid: string | undefined; active?: 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative">
           <CalendarDays className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="date"
-            value={date}
-            max={todayStr()}
-            onChange={(e) => setDate(e.target.value)}
-            className="h-8 w-[170px] pl-8 text-xs"
-            aria-label="Report date"
-          />
+          <AdDateField
+  value={date}
+  className="h-8 w-[170px] pl-8 text-xs"
+  aria-label="Report date"
+  onChange={(v) => setDate(v)}
+/>
         </div>
         <div className="flex gap-1.5">
           {[1, 2, 3].map((d) => {

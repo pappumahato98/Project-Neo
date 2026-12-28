@@ -25,6 +25,7 @@ import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, LoadingState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface AccountingPeriod {
@@ -336,11 +337,19 @@ export function PeriodCloseView() {
             <div className="grid grid-cols-2 gap-2">
               <div className="grid gap-1.5">
                 <Label className="text-xs">Start Date *</Label>
-                <Input className="h-7 text-xs" type="date" value={formStartDate} onChange={e => handleStartChange(e.target.value)} />
+                <AdDateField
+  className="h-7 text-xs"
+  value={formStartDate}
+  onChange={(v) => handleStartChange(v)}
+/>
               </div>
               <div className="grid gap-1.5">
                 <Label className="text-xs">End Date *</Label>
-                <Input className="h-7 text-xs" type="date" value={formEndDate} onChange={e => setFormEndDate(e.target.value)} />
+                <AdDateField
+  className="h-7 text-xs"
+  value={formEndDate}
+  onChange={(v) => setFormEndDate(v)}
+/>
               </div>
             </div>
             <div className="grid gap-1.5">

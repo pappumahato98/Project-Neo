@@ -27,6 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatNPR } from '@/lib/nepal-standards'
 import { printHtml } from '@/lib/print'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ─── Types ───────────────────────────────────────────────────────────
 interface DailyReportData {
@@ -641,12 +642,11 @@ export default function DailySalesReportView() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            type="date"
-            value={reportDate}
-            onChange={(e) => setReportDate(e.target.value)}
-            className="w-44 h-7 text-xs"
-          />
+          <AdDateField
+  value={reportDate}
+  className="w-44 h-7 text-xs"
+  onChange={(v) => setReportDate(v)}
+/>
           <Select value={outletFilter} onValueChange={setOutletFilter}>
             <SelectTrigger className="w-40 data-[size=default]:h-7 text-xs">
               <SelectValue placeholder="All Outlets" />

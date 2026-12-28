@@ -36,6 +36,7 @@ import { formatDate, formatCurrency, nightsBetween, getTodayString, formatDateSh
 import { invalidate } from '@/lib/queryKeys'
 import { cn } from '@/lib/utils'
 import { useAuthStore, useSettingsStore, useFrontDeskContextStore, usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import { RoomRatePostingDialog } from './RoomRatePostingDialog'
 
 // ─── Constants ──────────────────────────────────────────────────────────
@@ -1446,7 +1447,11 @@ export function CheckInProcess({ onBack }: { onBack: () => void }) {
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">Expiry Date</Label>
-                <Input type="date" value={editingDoc.expiryDate || ''} onChange={e => setEditingDoc(prev => ({ ...prev, expiryDate: e.target.value }))} className="h-8 text-sm" />
+                <AdDateField
+  value={editingDoc.expiryDate || ''}
+  className="h-8 text-sm"
+  onChange={(v) => setEditingDoc(prev => ({ ...prev, expiryDate: v }))}
+/>
               </div>
             </div>
             <Button variant="outline" size="sm" className="mt-2" onClick={handleAddDocument}>

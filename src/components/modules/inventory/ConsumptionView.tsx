@@ -42,6 +42,7 @@ import {
   usePagination, PaginationBar, ExportButton, FilterChip, ClearFiltersButton, useDebounced,
 } from './inventory-table'
 import { usePropertyStore } from '@/lib/store'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface ConsumptionLine {
@@ -300,11 +301,11 @@ export function ConsumptionView() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>Date *</Label>
-                  <Input
-                    type="date" className="h-8 text-xs"
-                    value={form.date}
-                    onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-                  />
+                  <AdDateField
+  className="h-8 text-xs"
+  value={form.date}
+  onChange={(v) => setForm((f) => ({ ...f, date: v }))}
+/>
                 </div>
                 <div className="space-y-1.5 sm:col-span-2">
                   <Label>Reason / Notes</Label>
@@ -594,8 +595,18 @@ export function ConsumptionView() {
             ))}
           </SelectContent>
         </Select>
-        <Input type="date" className="h-7 w-[130px] text-xs" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="From date" />
-        <Input type="date" className="h-7 w-[130px] text-xs" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="To date" />
+        <AdDateField
+  className="h-7 w-[130px] text-xs"
+  value={dateFrom}
+  aria-label="From date"
+  onChange={(v) => setDateFrom(v)}
+/>
+        <AdDateField
+  className="h-7 w-[130px] text-xs"
+  value={dateTo}
+  aria-label="To date"
+  onChange={(v) => setDateTo(v)}
+/>
       </div>
 
       {/* Active filter chips */}

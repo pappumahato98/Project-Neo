@@ -20,6 +20,7 @@ import {
 import { cn } from '@/lib/utils'
 import { TruncatedCell } from '@/components/shared/truncated-cell'
 import { EmptyState, ErrorState, LoadingState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -289,23 +290,21 @@ export function AuditLogView() {
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="audit-from" className="text-xs">From</Label>
-              <Input
-                id="audit-from"
-                type="date"
-                value={draftFrom}
-                onChange={(e) => setDraftFrom(e.target.value)}
-                aria-label="From date"
-              />
+              <AdDateField
+  id="audit-from"
+  value={draftFrom}
+  aria-label="From date"
+  onChange={(v) => setDraftFrom(v)}
+/>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="audit-to" className="text-xs">To</Label>
-              <Input
-                id="audit-to"
-                type="date"
-                value={draftTo}
-                onChange={(e) => setDraftTo(e.target.value)}
-                aria-label="To date"
-              />
+              <AdDateField
+  id="audit-to"
+  value={draftTo}
+  aria-label="To date"
+  onChange={(v) => setDraftTo(v)}
+/>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="audit-user" className="text-xs">User ID (optional)</Label>

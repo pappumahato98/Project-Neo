@@ -32,6 +32,7 @@ import { Progress } from '@/components/ui/progress'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { EmptyState, ErrorState } from '@/components/shared/states'
 import { escapeHtml as esc } from '@/lib/escape-html'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // Icons
 import {
@@ -1093,21 +1094,19 @@ export function GuestLedgerView() {
         {/* Date filters */}
         <div className="flex items-center gap-2 no-print">
           <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
-          <Input
-            type="date"
-            className="h-9 w-36 text-xs rounded-lg"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            placeholder="From"
-          />
+          <AdDateField
+  className="h-9 w-36 text-xs rounded-lg"
+  value={dateFrom}
+  placeholder="From"
+  onChange={(v) => setDateFrom(v)}
+/>
           <span className="text-xs text-muted-foreground">to</span>
-          <Input
-            type="date"
-            className="h-9 w-36 text-xs rounded-lg"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            placeholder="To"
-          />
+          <AdDateField
+  className="h-9 w-36 text-xs rounded-lg"
+  value={dateTo}
+  placeholder="To"
+  onChange={(v) => setDateTo(v)}
+/>
           {(dateFrom || dateTo) && (
             <Button
               variant="ghost"

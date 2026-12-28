@@ -18,6 +18,7 @@ import { exportToExcel } from '@/lib/export-excel'
 import { formatDateShort, toDateOnly, fromDateOnly } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, LoadingState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface TrialAccount {
@@ -126,11 +127,19 @@ export function TrialBalanceView() {
       <div className="flex items-center gap-2 flex-wrap">
         <div className="grid gap-1.5">
           <Label className="text-xs">Start Date</Label>
-          <Input className="h-7 text-xs w-36" type="date" value={startDate} onChange={e => { setStartDate(e.target.value); setGenerated(false) }} />
+          <AdDateField
+  className="h-7 text-xs w-36"
+  value={startDate}
+  onChange={(v) => { setStartDate(v); setGenerated(false) }}
+/>
         </div>
         <div className="grid gap-1.5">
           <Label className="text-xs">End Date</Label>
-          <Input className="h-7 text-xs w-36" type="date" value={endDate} onChange={e => { setEndDate(e.target.value); setGenerated(false) }} />
+          <AdDateField
+  className="h-7 text-xs w-36"
+  value={endDate}
+  onChange={(v) => { setEndDate(v); setGenerated(false) }}
+/>
         </div>
         <div className="flex items-end">
           <Button size="sm" className="h-7 text-xs" onClick={() => setGenerated(true)} disabled={generated}>

@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, LoadingState, NoResultsState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface AuditLog {
@@ -149,21 +150,19 @@ export function AuditLogView() {
               <div className="flex items-center gap-2">
                 <Calendar className="size-4 text-muted-foreground" />
                 <span className="text-xs text-muted-foreground whitespace-nowrap">From:</span>
-                <Input
-                  type="date"
-                  value={dateFrom}
-                  onChange={(e) => { setDateFrom(e.target.value); setPage(1) }}
-                  className="w-full sm:w-auto"
-                />
+                <AdDateField
+  value={dateFrom}
+  className="w-full sm:w-auto"
+  onChange={(v) => { setDateFrom(v); setPage(1) }}
+/>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground whitespace-nowrap">To:</span>
-                <Input
-                  type="date"
-                  value={dateTo}
-                  onChange={(e) => { setDateTo(e.target.value); setPage(1) }}
-                  className="w-full sm:w-auto"
-                />
+                <AdDateField
+  value={dateTo}
+  className="w-full sm:w-auto"
+  onChange={(v) => { setDateTo(v); setPage(1) }}
+/>
               </div>
               {hasActiveFilters && (
                 <Button variant="ghost" size="sm" onClick={resetFilters} className="gap-1 text-xs">

@@ -52,6 +52,7 @@ import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { useNavigationStore } from '@/lib/store'
 import { useSidebar } from '@/components/ui/sidebar'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   ChevronLeft,
   ChevronRight,
@@ -2211,11 +2212,19 @@ export function CalendarView() {
                     </div>
                     <div className="space-y-1">
                       <Label className="text-[11px]">Check-in</Label>
-                      <Input type="date" className="h-9 text-sm" value={newForm.checkIn} onChange={(e) => setNewForm((p) => ({ ...p, checkIn: e.target.value }))} />
+                      <AdDateField
+  className="h-9 text-sm"
+  value={newForm.checkIn}
+  onChange={(v) => setNewForm((p) => ({ ...p, checkIn: v }))}
+/>
                     </div>
                     <div className="space-y-1">
                       <Label className="text-[11px]">Check-out</Label>
-                      <Input type="date" className="h-9 text-sm" value={newForm.checkOut} onChange={(e) => setNewForm((p) => ({ ...p, checkOut: e.target.value }))} />
+                      <AdDateField
+  className="h-9 text-sm"
+  value={newForm.checkOut}
+  onChange={(v) => setNewForm((p) => ({ ...p, checkOut: v }))}
+/>
                     </div>
                     <div className="space-y-1">
                       <Label className="text-[11px]">Guests</Label>

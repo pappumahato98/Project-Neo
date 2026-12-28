@@ -32,6 +32,7 @@ import { formatNPR, cn } from '@/lib/utils'
 import { formatDateShort } from '@/lib/format'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, LoadingState, NoResultsState } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -665,16 +666,18 @@ export function BankAccountsView() {
                 ))}
               </SelectContent>
             </Select>
-            <Input
-              type="date" className="h-7 w-32 text-xs"
-              value={txnDateFrom} onChange={e => setTxnDateFrom(e.target.value)}
-              placeholder="From"
-            />
-            <Input
-              type="date" className="h-7 w-32 text-xs"
-              value={txnDateTo} onChange={e => setTxnDateTo(e.target.value)}
-              placeholder="To"
-            />
+            <AdDateField
+  className="h-7 w-32 text-xs"
+  value={txnDateFrom}
+  placeholder="From"
+  onChange={(v) => setTxnDateFrom(v)}
+/>
+            <AdDateField
+  className="h-7 w-32 text-xs"
+  value={txnDateTo}
+  placeholder="To"
+  onChange={(v) => setTxnDateTo(v)}
+/>
             <div className="relative flex-1 min-w-[140px] max-w-xs">
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground" />
               <Input
@@ -846,11 +849,11 @@ export function BankAccountsView() {
                   {/* Date */}
                   <div className="grid gap-1.5">
                     <Label className="text-xs">Date</Label>
-                    <Input
-                      type="date" className="h-7 text-xs"
-                      value={transferDate}
-                      onChange={e => setTransferDate(e.target.value)}
-                    />
+                    <AdDateField
+  className="h-7 text-xs"
+  value={transferDate}
+  onChange={(v) => setTransferDate(v)}
+/>
                   </div>
                   {/* Reference */}
                   <div className="grid gap-1.5">

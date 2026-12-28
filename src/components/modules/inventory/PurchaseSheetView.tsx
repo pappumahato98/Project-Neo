@@ -14,21 +14,31 @@
  *      – 'sidebar' (default, the wireframe layout): the logo box +
  *        "Inventory" title + the pill-shaped "← Back to purchase sheet"
  *        button live in the TOP GLOBAL HEADER (not in the page body), a
- *        narrow sticky LEFT "Vendor Details" column (fiscal year · store
- *        · purchase date AD & BS · billing date AD & BS — defaults to
- *        the purchase date · vendor → invoice → payment mode → contract
- *        MOU, stacked vertically) and the Purchase Items / Items
- *        Description / Attachment + Note / Billing Summary / save
- *        actions filling the RIGHT column;
+ *        narrow (~250px) sticky LEFT column that is TABBED —
+ *        "Vendor" (fiscal year · store · purchase date AD & BS ·
+ *        billing date AD & BS — defaults to the purchase date · vendor
+ *        → invoice → payment mode, stacked vertically) and
+ *        "Contract (MOU)" (the contract logic's own tab page: pick a
+ *        contract to apply its fixed rates, create with the yellow
+ *        "+", edit / hold / suspend / resume per row, red cross to
+ *        deselect) — while the Purchase Items / Items Description /
+ *        Attachment + Note / Billing Summary / save actions fill the
+ *        RIGHT column;
  *      – 'classic': the previous stacked rows — Vendor Details card (6-box
  *        first row + 4-box second row), then Purchase Items, Items
  *        Description, Attachment + Note / Billing Summary, save actions.
+ *      Both layouts: the Store and Vendor fields carry the yellow-circle
+ *      "+ Add" (quick-create store / vendor) and the Vendor field the
+ *      red-circle cross (remove the selected vendor).
  *      Common rows (both layouts):
  *      – "Purchase Items": sn, item (type to
- *        search), qty, auto unit, unit cost, VAT 13% toggle, discount
- *        (amount or %). There is NO "+ Add" button — picking an item
- *        on the last line automatically opens the next blank line
- *        (the table auto-detects that the user wants to continue
+ *        search), qty, auto unit, unit cost — with the "i" info button
+ *        that pops up the item's PREVIOUS unit costs per date, with
+ *        the company/vendor and bill number — VAT 13% toggle, discount
+ *        (amount or %). The field boxes are extra large (h-9) so the
+ *        data is easy to read. There is NO "+ Add" button — picking
+ *        an item on the last line automatically opens the next blank
+ *        line (the table auto-detects that the user wants to continue
  *        entering), and Enter/Tab on a line moves to the next; empty
  *        open lines never block saving. Below the table: the Total
  *        Amount box, then the Department / Branch field (optional —
@@ -69,6 +79,10 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
 import {
+  Popover, PopoverContent, PopoverTrigger,
+} from '@/components/ui/popover'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import {
@@ -79,7 +93,7 @@ import {
   Search, Plus, X, MoreHorizontal, Eye, Printer, Trash2, ArrowLeft, ReceiptText,
   ShoppingCart, CalendarDays, Wallet, FileWarning, MinusCircle, PackagePlus, CheckCircle2,
   PauseCircle, FolderOpen, Paperclip, FileSignature, Save, FilePlus2, Pencil, Upload, Ban, PlayCircle,
-  Building2,
+  Building2, Info,
 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 import {
@@ -88,7 +102,7 @@ import {
 } from './inventory-table'
 import { SearchableSelect } from '@/components/shared/searchable-select'
 import { AdDateField, BsDateField } from '@/components/shared/miti-date-picker'
-import { ContractFormDialog, ContractStatusDialog, type ContractStatusAction } from './contract-dialogs'
+import { ContractFormDialog, ContractStatusDialog, CONTRACT_STATUS_BADGE, type ContractStatusAction } from './contract-dialogs'
 import { printHtml } from '@/lib/print'
 import {
   buildPurchaseBillNormalHtml, buildPurchaseBillDetailedHtml, buildPurchaseBillViewHtml, amountInWords,
@@ -339,6 +353,7 @@ function freshForm(keep?: Partial<PurchaseFormState>): PurchaseFormState {
 
 const EMPTY_NEW_ITEM = { name: '', category: '', unit: 'pcs', unitCost: 0 }
 const EMPTY_NEW_VENDOR = { name: '', category: '', phone: '' }
+const EMPTY_NEW_STORE = { name: '', code: '', location: '' }
 
 const VAT_RATE = 0.13
 const MAX_ATTACHMENT_BYTES = 1024 * 1024 // 1 MB
@@ -454,6 +469,95 @@ function openHtmlInNewTab(html: string) {
 }
 
 // ═════════════════════════════════════════════════════════════
+// "i" info button beside the Unit Cost box — opens the popup with
+// the item's PREVIOUS unit costs per date, with the company/vendor
+// and the bill number (user request).
+// ═════════════════════════════════════════════════════════════
+interface UnitCostHistoryEntry {
+  date: string
+  miti: string | null
+  vendor: string
+  billNumber: string
+  unitCost: number
+  quantity: number
+}
+
+function fmtAdDisplay(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`
+}
+
+function UnitCostInfoButton({ item, history }: {
+  item: InventoryItemRef | undefined
+  history: UnitCostHistoryEntry[]
+}) {
+  if (!item) return null
+  const avg = history.length > 0 ? history.reduce((s, h) => s + h.unitCost, 0) / history.length : 0
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Previous unit costs for ${item.name}`}
+          title="i — previous unit costs per date, with the company"
+          className="flex size-7 shrink-0 items-center justify-center rounded-full text-cyan-600 transition-colors hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-cyan-950"
+        >
+          <Info className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[300px] p-0">
+        <div className="border-b border-border p-2">
+          <p className="text-xs font-semibold">Previous unit costs</p>
+          <p className="truncate text-[10px] text-muted-foreground" title={item.name}>{item.name}</p>
+        </div>
+        {history.length === 0 ? (
+          <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+            No previous purchases of this item yet
+          </p>
+        ) : (
+          <div className="max-h-64 overflow-y-auto">
+            <table className="w-full table-fixed text-[10px]">
+              <thead className="sticky top-0 bg-background">
+                <tr className="border-b border-border text-left text-muted-foreground">
+                  <th className="w-[96px] px-2 py-1.5 font-medium">Date</th>
+                  <th className="px-2 py-1.5 font-medium">Company / Vendor</th>
+                  <th className="w-[70px] px-2 py-1.5 text-right font-medium">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.slice(0, 15).map((h, i) => (
+                  <tr key={`${h.billNumber}-${i}`} className="border-b border-border/80 last:border-0">
+                    <td className="px-2 py-1.5">
+                      <span className="block">{fmtAdDisplay(h.date)}</span>
+                      {h.miti && <span className="block text-[9px] text-muted-foreground">{h.miti} BS</span>}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <span className="block truncate" title={h.vendor}>{h.vendor}</span>
+                      <span className="block truncate text-[9px] text-muted-foreground" title={`${h.billNumber} · qty ${h.quantity}`}>
+                        {h.billNumber} · qty {h.quantity}
+                      </span>
+                    </td>
+                    <td className="px-2 py-1.5 text-right font-semibold">{formatNPR(h.unitCost)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {history.length > 0 && (
+          <div className="border-t border-border px-2 py-1.5 text-[10px] text-muted-foreground">
+            Last <span className="font-medium text-foreground">{formatNPR(history[0].unitCost)}</span>
+            {' · '}Average <span className="font-medium text-foreground">{formatNPR(Math.round(avg * 100) / 100)}</span>
+            {' · '}{history.length} purchase{history.length !== 1 ? 's' : ''}
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+// ═════════════════════════════════════════════════════════════
 // Purchase Sheet View
 // ═════════════════════════════════════════════════════════════
 export function PurchaseSheetView() {
@@ -514,6 +618,11 @@ export function PurchaseSheetView() {
   const [newItem, setNewItem] = useState(EMPTY_NEW_ITEM)
   const [vendorOpen, setVendorOpen] = useState(false)
   const [newVendor, setNewVendor] = useState(EMPTY_NEW_VENDOR)
+  // quick-create store dialog (the yellow "+" next to the Store field)
+  const [storeOpen, setStoreOpen] = useState(false)
+  const [newStore, setNewStore] = useState(EMPTY_NEW_STORE)
+  // which tab the narrow left "Vendor Details" column shows
+  const [vendorTab, setVendorTab] = useState<'vendor' | 'mou'>('vendor')
   const [holdsOpen, setHoldsOpen] = useState(false)
   const [holds, setHolds] = useState<PurchaseHold[]>([])
   const [dragOver, setDragOver] = useState(false)
@@ -685,6 +794,31 @@ export function PurchaseSheetView() {
     c?.lines.forEach((l) => m.set(l.inventoryItemId, l.rate))
     return m
   }, [contractsData, form.contractId])
+
+  /** Previous unit costs per item — every earlier purchase line (date +
+   *  company + rate), newest first. Powers the "i" info button beside the
+   *  Unit Cost box; the bill being edited is excluded. */
+  const unitCostHistory = useMemo(() => {
+    const m = new Map<string, { date: string; miti: string | null; vendor: string; billNumber: string; unitCost: number; quantity: number }[]>()
+    for (const b of bills) {
+      if (b.id === editId) continue
+      for (const l of b.lines ?? []) {
+        if (!l.inventoryItemId) continue
+        const arr = m.get(l.inventoryItemId) ?? []
+        arr.push({
+          date: b.billDate,
+          miti: b.mitiBS ?? null,
+          vendor: b.vendorName,
+          billNumber: b.billNumber,
+          unitCost: l.unitCost,
+          quantity: l.quantity,
+        })
+        m.set(l.inventoryItemId, arr)
+      }
+    }
+    for (const arr of m.values()) arr.sort((x, y) => y.date.localeCompare(x.date))
+    return m
+  }, [bills, editId])
 
   // ── List: filter → sort → paginate (all connected) ──
   const filterKey = `${searchQuery}|${filterVendor}|${filterPayment}|${dateFrom}|${dateTo}`
@@ -889,6 +1023,29 @@ export function PurchaseSheetView() {
       setVendorOpen(false)
     },
     onError: (err: Error) => toast.error(err.message || 'Failed to add vendor'),
+  })
+
+  // quick-create store (the yellow "+" beside the Store field — admin /
+  // GM / manager role on the server, same as Inventory Settings)
+  const createStoreMutation = useMutation({
+    mutationFn: async () => apiFetch<StoreRef>('/api/inventory/stores', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: newStore.name.trim(),
+        code: newStore.code.trim(),
+        location: newStore.location.trim(),
+        active: true,
+      }),
+    }),
+    onSuccess: (store) => {
+      void queryClient.invalidateQueries({ queryKey: ['inventory-stores', pid] })
+      toast.success(`Store "${store.name}" created`)
+      setForm((f) => ({ ...f, store: store.name }))
+      setNewStore(EMPTY_NEW_STORE)
+      setStoreOpen(false)
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to create store'),
   })
 
   // ── Form: line helpers ──
@@ -1339,20 +1496,35 @@ export function PurchaseSheetView() {
       </div>
     )
 
-    // Store that received the items
+    // Store that received the items — with the yellow "+ Add" circle to
+    // create a store on the fly (user annotation on the wireframe)
     const storeField = (
       <div className="space-y-1.5">
         <Label>Store</Label>
-        <SearchableSelect
-          options={storeOptionList}
-          value={form.store}
-          onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
-          placeholder="Type or pick a store…"
-          emptyText="No stores yet — type a name and press Use"
-          allowFreeText
-          allowClear
-          aria-label="Store that received the items"
-        />
+        <div className="flex items-center gap-1.5">
+          <SearchableSelect
+            className="min-w-0 flex-1"
+            triggerClassName="min-w-0 flex-1"
+            options={storeOptionList}
+            value={form.store}
+            onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
+            placeholder="Type or pick a store…"
+            emptyText="No stores yet — use the yellow + to create one"
+            allowFreeText
+            allowClear
+            aria-label="Store that received the items"
+          />
+          {/* yellow circle "+ Add" — quick-create store */}
+          <button
+            type="button"
+            onClick={() => setStoreOpen(true)}
+            aria-label="Add new store"
+            title="Add — create a new store"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-amber-400/40 dark:bg-amber-500 dark:text-amber-950"
+          >
+            <Plus className="size-4" strokeWidth={2.5} />
+          </button>
+        </div>
       </div>
     )
 
@@ -1406,29 +1578,44 @@ export function PurchaseSheetView() {
       </div>
     )
 
-    // Vendor — searchable, "+" add button AFTER the field
+    // Vendor — searchable, with the yellow circle "+ Add" (create a new
+    // vendor) and the red circle X (remove the selected vendor) — the
+    // annotations on the vendor-details wireframe
     const vendorField = (
       <div className="space-y-1.5">
         <Label>Vendor / Suppliers *</Label>
         <div className="flex items-center gap-1.5">
           <SearchableSelect
-            className="flex-1"
-            triggerClassName="flex-1"
+            className="min-w-0 flex-1"
+            triggerClassName="min-w-0 flex-1"
             options={vendorOptions}
             value={form.vendorId}
             onValueChange={onVendorChange}
             placeholder="Type to find a vendor…"
-            emptyText="No active vendors — add one with +"
+            emptyText="No active vendors — add one with the yellow +"
             aria-label="Select vendor"
           />
-          <Button
-            type="button" variant="outline" size="icon" className="size-8 shrink-0"
+          {/* yellow circle "+ Add" — create a new vendor */}
+          <button
+            type="button"
             onClick={() => setVendorOpen(true)}
             aria-label="Add new vendor"
-            title="Add new vendor"
+            title="Add — create a new vendor"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-amber-400/40 dark:bg-amber-500 dark:text-amber-950"
           >
-            <Plus className="size-4" />
-          </Button>
+            <Plus className="size-4" strokeWidth={2.5} />
+          </button>
+          {/* red circle cross — remove the selected vendor */}
+          <button
+            type="button"
+            onClick={() => onVendorChange('')}
+            disabled={!form.vendorId}
+            aria-label="Remove selected vendor"
+            title="Remove — clear the selected vendor"
+            className="flex size-8 shrink-0 items-center justify-center rounded-full border border-red-200 bg-red-50 text-red-600 transition-colors hover:bg-red-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-red-400/40 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-900 dark:bg-red-950 dark:text-red-400 dark:hover:bg-red-900"
+          >
+            <X className="size-4" />
+          </button>
         </div>
         {formTouched && formVendorMissing && <FieldError>Vendor is required</FieldError>}
       </div>
@@ -1538,6 +1725,141 @@ export function PurchaseSheetView() {
       </div>
     )
 
+    /* ── Contract (MOU) TAB — the contract logic that used to live in
+       the Bill-Details dropdown now has its own tab page in the
+       Vendor Details column: click a contract to apply its fixed
+       rates, create one with the yellow "+" circle, edit / hold /
+       suspend / resume from each row's menu, and remove the selection
+       with the red cross (user request — replaces the field). ── */
+    const vendorName = vendors.find((v) => v.id === form.vendorId)?.name ?? ''
+    // plain filter (NOT a hook — this block runs conditionally)
+    const vendorContracts = (contractsData?.contracts ?? []).filter((c) => c.vendorId === form.vendorId)
+    const mouTab = (
+      <div className="space-y-2">
+        {!form.vendorId ? (
+          <p className="rounded-md bg-muted/40 px-3 py-8 text-center text-xs text-muted-foreground">
+            Select a vendor first — their contracts (MOU) appear here.
+          </p>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-1.5">
+              <p className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-wide text-muted-foreground" title={vendorName}>
+                {vendorName}
+              </p>
+              {/* yellow circle "+ Add" — new contract for this vendor */}
+              <button
+                type="button"
+                onClick={() => { setContractEditing(null); setContractFormOpen(true) }}
+                aria-label="Add new contract"
+                title="Add — create a new contract for this vendor"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-amber-400/40 dark:bg-amber-500 dark:text-amber-950"
+              >
+                <Plus className="size-3.5" strokeWidth={2.5} />
+              </button>
+            </div>
+            {vendorContracts.length === 0 ? (
+              <p className="rounded-md bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
+                No contracts yet — create one with the yellow + button
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {vendorContracts.map((c) => {
+                  const isSel = c.id === form.contractId
+                  return (
+                    <li
+                      key={c.id}
+                      className={cn(
+                        'rounded-lg border p-2 transition-colors',
+                        isSel
+                          ? 'border-cyan-400 bg-cyan-50/60 dark:border-cyan-800 dark:bg-cyan-950/40'
+                          : 'border-border hover:bg-muted/40',
+                      )}
+                    >
+                      <div className="flex items-start gap-1">
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-left"
+                          onClick={() => onContractChange(isSel ? '' : c.id)}
+                          title={isSel ? 'Tap again to remove this contract (manual rates)' : 'Apply this contract\u2019s fixed rates'}
+                          aria-pressed={isSel}
+                        >
+                          <p className="truncate text-xs font-medium">{c.title}</p>
+                          <p className="mt-0.5 text-[10px] text-muted-foreground">
+                            {c.startDate?.slice(0, 10) ?? '—'} → {c.endDate?.slice(0, 10) ?? '—'} · {c.lines.length} rate{c.lines.length !== 1 ? 's' : ''}
+                          </p>
+                          {c.status !== 'active' && c.statusReason && (
+                            <p className="mt-0.5 truncate text-[10px] italic text-muted-foreground" title={`"${c.statusReason}"`}>
+                              {c.status}: &ldquo;{c.statusReason}&rdquo;
+                            </p>
+                          )}
+                        </button>
+                        <Badge variant="outline" className={cn('shrink-0 px-1.5 text-[9px] capitalize', CONTRACT_STATUS_BADGE[c.status] ?? '')}>
+                          {c.status}
+                        </Badge>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button" aria-label={`Contract menu for ${c.title}`}
+                              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                            >
+                              <MoreHorizontal className="size-3.5" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => { setContractEditing(c); setContractFormOpen(true) }}>
+                              <Pencil className="size-3.5" /> Edit…
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="gap-2 text-xs"
+                              disabled={c.status !== 'active'}
+                              onClick={() => setContractStatusAction({ contract: c, action: 'hold' })}
+                            >
+                              <PauseCircle className="size-3.5 text-amber-500" /> Hold…
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="gap-2 text-xs"
+                              disabled={c.status === 'suspended' || c.status === 'held'}
+                              onClick={() => setContractStatusAction({ contract: c, action: 'suspend' })}
+                            >
+                              <Ban className="size-3.5 text-violet-500" /> Suspend…
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="gap-2 text-xs"
+                              disabled={c.status !== 'held' && c.status !== 'suspended'}
+                              onClick={() => setContractStatusAction({ contract: c, action: 'resume' })}
+                            >
+                              <PlayCircle className="size-3.5 text-green-600" /> Resume
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            {selectedContract && (
+              <div className="flex items-center justify-between gap-1.5 rounded-md border border-dashed border-border px-2 py-1.5">
+                <p className="min-w-0 truncate text-[10px] text-muted-foreground">
+                  Applying rates from <span className="font-medium text-foreground">{selectedContract.title}</span>
+                </p>
+                {/* red circle cross — remove the contract selection */}
+                <button
+                  type="button"
+                  onClick={() => onContractChange('')}
+                  aria-label="Remove contract selection"
+                  title="Remove — go back to manual rates"
+                  className="flex size-6 shrink-0 items-center justify-center rounded-full border border-red-200 bg-red-50 text-red-600 transition-colors hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-400 dark:hover:bg-red-900"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    )
+
     /* ── Purchase Items — full width card with the Total Amount box and
        the Department / Branch field below the table ── */
     const purchaseItemsCard = (
@@ -1547,21 +1869,22 @@ export function PurchaseSheetView() {
             <Badge variant="secondary" className="text-[11px]">{form.lines.length} line{form.lines.length !== 1 ? 's' : ''}</Badge>
           </div>
 
-          {/* Desktop table */}
+          {/* Desktop table — larger field boxes (user request) so the
+              entered data is easier to see while typing */}
           <div className="hidden sm:block">
             <div className="max-h-[46vh] overflow-auto rounded-lg border border-border">
               <Table className="table-fixed">
                 <TableHeader className="sticky top-0 z-10 bg-background">
                   <TableRow>
-                    <TableHead className="w-[32px] text-xs">Sn</TableHead>
+                    <TableHead className="w-[36px] text-xs">Sn</TableHead>
                     <TableHead className="text-xs">Items</TableHead>
-                    <TableHead className="w-[74px] text-xs">Quantity</TableHead>
-                    <TableHead className="w-[46px] text-xs">Unit</TableHead>
-                    <TableHead className="w-[84px] text-xs">Unit Cost</TableHead>
-                    <TableHead className="w-[68px] text-center text-xs">VAT 13%</TableHead>
-                    <TableHead className="w-[104px] text-xs">Discount</TableHead>
-                    <TableHead className="w-[88px] text-right text-xs">Amount</TableHead>
-                    <TableHead className="w-[38px]" />
+                    <TableHead className="w-[96px] text-xs">Quantity</TableHead>
+                    <TableHead className="w-[52px] text-xs">Unit</TableHead>
+                    <TableHead className="w-[122px] text-xs">Unit Cost</TableHead>
+                    <TableHead className="w-[72px] text-center text-xs">VAT 13%</TableHead>
+                    <TableHead className="w-[124px] text-xs">Discount</TableHead>
+                    <TableHead className="w-[100px] text-right text-xs">Amount</TableHead>
+                    <TableHead className="w-[40px]" />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1582,7 +1905,7 @@ export function PurchaseSheetView() {
                             placeholder="Type to find an item…"
                             searchPlaceholder="Search item by name / category…"
                             emptyText="No item matches"
-                            triggerClassName="h-7"
+                            triggerClassName="h-8"
                             footerLabel="+  Create new item…"
                             onFooterSelect={() => setNewItemOpen(true)}
                             aria-label={`Item for line ${idx + 1}`}
@@ -1601,7 +1924,7 @@ export function PurchaseSheetView() {
                         <TableCell>
                           <Input
                             type="number" min={0} step={0.01}
-                            className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:qty`}
+                            className="h-9 w-full min-w-0 px-2 text-[13px]" data-lf={`${idx}:qty`}
                             value={line.quantity || ''}
                             onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
                             onKeyDown={(e) => onLineKeyDown(e, idx, 'qty')}
@@ -1609,13 +1932,17 @@ export function PurchaseSheetView() {
                         </TableCell>
                         <TableCell className="text-xs text-muted-foreground">{item?.unit ?? '—'}</TableCell>
                         <TableCell>
-                          <Input
-                            type="number" min={0} step={0.01}
-                            className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:cost`}
-                            value={line.unitCost || ''}
-                            onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
-                            onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
-                          />
+                          <div className="flex items-center gap-0.5">
+                            <Input
+                              type="number" min={0} step={0.01}
+                              className="h-9 min-w-0 flex-1 px-2 text-[13px]" data-lf={`${idx}:cost`}
+                              value={line.unitCost || ''}
+                              onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
+                              onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
+                            />
+                            {/* "i" — previous unit costs per date, with the company */}
+                            <UnitCostInfoButton item={item} history={unitCostHistory.get(line.inventoryItemId) ?? []} />
+                          </div>
                         </TableCell>
                         <TableCell className="text-center">
                           <button
@@ -1623,7 +1950,7 @@ export function PurchaseSheetView() {
                             aria-label={`VAT 13% for line ${idx + 1}`}
                             onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
                             className={cn(
-                              'inline-flex h-7 items-center rounded-md border px-2 text-[11px] font-semibold transition-colors',
+                              'inline-flex h-8 items-center rounded-md border px-2 text-[11px] font-semibold transition-colors',
                               line.vatEnabled
                                 ? 'border-cyan-400 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
                                 : 'border-input text-muted-foreground hover:bg-muted/50',
@@ -1639,13 +1966,13 @@ export function PurchaseSheetView() {
                               aria-label={`Discount type for line ${idx + 1}`}
                               title={line.discountType === 'amount' ? 'Discount by amount (Rs.)' : 'Discount by percent (%)'}
                               onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
-                              className="h-7 w-9 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50"
+                              className="h-9 w-10 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50"
                             >
                               {line.discountType === 'amount' ? 'Rs' : '%'}
                             </button>
                             <Input
                               type="number" min={0} step={0.01}
-                              className="h-7 w-full min-w-0 px-1.5 text-xs" data-lf={`${idx}:discount`}
+                              className="h-9 w-full min-w-0 px-2 text-[13px]" data-lf={`${idx}:discount`}
                               value={line.discountValue || ''}
                               onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
                               onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
@@ -1653,7 +1980,7 @@ export function PurchaseSheetView() {
                             />
                           </div>
                         </TableCell>
-                        <TableCell className="text-right text-xs font-semibold">
+                        <TableCell className="text-right text-[13px] font-semibold">
                           {formatNPR(computed?.net ?? 0)}
                         </TableCell>
                         <TableCell className="p-0 text-center">
@@ -1706,15 +2033,19 @@ export function PurchaseSheetView() {
                     <div>
                       <Label className="text-[10px] text-muted-foreground">Qty{item ? ` (${item.unit})` : ''}</Label>
                       <Input
-                        type="number" min={0} step={0.01} className="h-7 text-xs" data-lf={`${idx}:qty`}
+                        type="number" min={0} step={0.01} className="h-9 text-[13px]" data-lf={`${idx}:qty`}
                         value={line.quantity || ''} onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
                         onKeyDown={(e) => onLineKeyDown(e, idx, 'qty')}
                       />
                     </div>
                     <div>
-                      <Label className="text-[10px] text-muted-foreground">Unit Cost</Label>
+                      <div className="flex items-center justify-between">
+                        <Label className="text-[10px] text-muted-foreground">Unit Cost</Label>
+                        {/* "i" — previous unit costs per date, with the company */}
+                        <UnitCostInfoButton item={item} history={unitCostHistory.get(line.inventoryItemId) ?? []} />
+                      </div>
                       <Input
-                        type="number" min={0} step={0.01} className="h-7 text-xs" data-lf={`${idx}:cost`}
+                        type="number" min={0} step={0.01} className="h-9 text-[13px]" data-lf={`${idx}:cost`}
                         value={line.unitCost || ''} onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
                         onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
                       />
@@ -1726,7 +2057,7 @@ export function PurchaseSheetView() {
                       aria-label={`VAT 13% for line ${idx + 1}`}
                       onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
                       className={cn(
-                        'h-7 shrink-0 rounded-md border px-2 text-[11px] font-semibold transition-colors',
+                        'h-9 shrink-0 rounded-md border px-2.5 text-[11px] font-semibold transition-colors',
                         line.vatEnabled
                           ? 'border-cyan-400 bg-cyan-50 text-cyan-700 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
                           : 'border-input text-muted-foreground',
@@ -1738,12 +2069,12 @@ export function PurchaseSheetView() {
                       <button
                         type="button" aria-label="Discount type"
                         onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
-                        className="h-7 w-9 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground"
+                        className="h-9 w-10 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground"
                       >
                         {line.discountType === 'amount' ? 'Rs' : '%'}
                       </button>
                       <Input
-                        type="number" min={0} step={0.01} className="h-7 text-xs" data-lf={`${idx}:discount`}
+                        type="number" min={0} step={0.01} className="h-9 text-[13px]" data-lf={`${idx}:discount`}
                         value={line.discountValue || ''} onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
                         onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
                         aria-label={`Discount for line ${idx + 1}`}
@@ -2099,29 +2430,41 @@ export function PurchaseSheetView() {
                 the logo box + "Inventory" title + the pill-shaped
                 "← Back to purchase sheet" button live in the TOP GLOBAL
                 HEADER (user request — relocated out of the page body),
-                a narrow sticky LEFT "Vendor Details" column, and the
-                Purchase Items → Items Description → Attachment + Note /
-                Billing Summary → save actions filling the RIGHT column ── */}
-            <div className="grid items-start gap-1.5 lg:grid-cols-[280px_minmax(0,1fr)]">
-              {/* LEFT — Vendor Details (narrow sticky column, fields
-                  stacked vertically — fiscal year first, then the
-                  date/store fields, then vendor → invoice → payment
-                  mode → contract) */}
+                a narrow (~250px) sticky LEFT column that is TABBED —
+                "Vendor" (all bill/vendor fields stacked vertically) and
+                "Contract (MOU)" (the contract logic replaced out of
+                Bill Details into its own tab page) — and the Purchase
+                Items → Items Description → Attachment + Note / Billing
+                Summary → save actions filling the RIGHT column ── */}
+            <div className="grid items-start gap-1.5 lg:grid-cols-[250px_minmax(0,1fr)]">
+              {/* LEFT — Vendor Details (narrow sticky column with two
+                  tabs: Vendor · Contract (MOU)) */}
               <Card className="p-2.5 lg:sticky lg:top-1.5 lg:max-h-[calc(100vh-4.5rem)] lg:overflow-y-auto">
-                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
-                <div className="space-y-2">
-                  {fyField}
-                  {storeField}
-                  {purchaseAdField}
-                  {purchaseBsField}
-                  {billAdField}
-                  {billBsField}
-                  <div className="border-t border-border" aria-hidden />
-                  {vendorField}
-                  {invoiceField}
-                  {payModeField}
-                  {contractField}
-                </div>
+                <Tabs value={vendorTab} onValueChange={(v) => setVendorTab(v === 'mou' ? 'mou' : 'vendor')}>
+                  <TabsList className="grid h-7 w-full grid-cols-2 p-0.5">
+                    <TabsTrigger value="vendor" className="gap-1 text-[10px]">
+                      <Building2 className="size-3" /> Vendor
+                    </TabsTrigger>
+                    <TabsTrigger value="mou" className="gap-1 text-[10px]">
+                      <FileSignature className="size-3" /> Contract (MOU)
+                    </TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="vendor" className="mt-2 space-y-2">
+                    {fyField}
+                    {storeField}
+                    {purchaseAdField}
+                    {purchaseBsField}
+                    {billAdField}
+                    {billBsField}
+                    <div className="border-t border-border" aria-hidden />
+                    {vendorField}
+                    {invoiceField}
+                    {payModeField}
+                  </TabsContent>
+                  <TabsContent value="mou" className="mt-2">
+                    {mouTab}
+                  </TabsContent>
+                </Tabs>
               </Card>
 
               {/* RIGHT — purchase content column */}
@@ -2226,6 +2569,49 @@ export function PurchaseSheetView() {
               <Button variant="outline" onClick={() => setVendorOpen(false)}>Cancel</Button>
               <Button onClick={() => createVendorMutation.mutate()} disabled={!newVendor.name.trim() || createVendorMutation.isPending}>
                 {createVendorMutation.isPending ? 'Adding…' : 'Add Vendor'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* ── Quick-create store dialog (the yellow "+" next to the
+            Store field — the same store list as Inventory Settings) ── */}
+        <Dialog open={storeOpen} onOpenChange={setStoreOpen}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Add Store</DialogTitle>
+              <DialogDescription>Create the store, then it is selected automatically.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label>Store Name *</Label>
+                <Input
+                  placeholder="e.g., Main Godown" className="h-8 text-xs"
+                  value={newStore.name}
+                  onChange={(e) => setNewStore((f) => ({ ...f, name: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Code</Label>
+                <Input
+                  placeholder="e.g., ST-01" className="h-8 text-xs"
+                  value={newStore.code}
+                  onChange={(e) => setNewStore((f) => ({ ...f, code: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Location</Label>
+                <Input
+                  placeholder="e.g., Building B, Floor 1" className="h-8 text-xs"
+                  value={newStore.location}
+                  onChange={(e) => setNewStore((f) => ({ ...f, location: e.target.value }))}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setStoreOpen(false)}>Cancel</Button>
+              <Button onClick={() => createStoreMutation.mutate()} disabled={!newStore.name.trim() || createStoreMutation.isPending}>
+                {createStoreMutation.isPending ? 'Creating…' : 'Create & Select'}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -2425,8 +2811,18 @@ export function PurchaseSheetView() {
             ))}
           </SelectContent>
         </Select>
-        <Input type="date" className="h-7 w-[130px] text-xs" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} aria-label="From date" />
-        <Input type="date" className="h-7 w-[130px] text-xs" value={dateTo} onChange={(e) => setDateTo(e.target.value)} aria-label="To date" />
+        <AdDateField
+  className="h-7 w-[130px] text-xs"
+  value={dateFrom}
+  aria-label="From date"
+  onChange={(v) => setDateFrom(v)}
+/>
+        <AdDateField
+  className="h-7 w-[130px] text-xs"
+  value={dateTo}
+  aria-label="To date"
+  onChange={(v) => setDateTo(v)}
+/>
       </div>
 
       {/* Active filter chips */}

@@ -30,6 +30,7 @@ import { formatNPR } from '@/lib/nepal-standards'
 import { toast } from 'sonner'
 import { usePropertyStore } from '@/lib/store'
 import { EmptyState, ErrorState, FieldError, LoadingState, NoResultsState, SuccessDialog } from '@/components/shared/states'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ── Types ────────────────────────────────────────────────────
 interface Campaign {
@@ -427,19 +428,17 @@ export function CampaignsView() {
               </div>
               <div className="space-y-2">
                 <Label>Start Date</Label>
-                <Input
-                  type="date"
-                  value={createForm.startDate}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, startDate: e.target.value }))}
-                />
+                <AdDateField
+  value={createForm.startDate}
+  onChange={(v) => setCreateForm((f) => ({ ...f, startDate: v }))}
+/>
               </div>
               <div className="space-y-2">
                 <Label>End Date</Label>
-                <Input
-                  type="date"
-                  value={createForm.endDate}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, endDate: e.target.value }))}
-                />
+                <AdDateField
+  value={createForm.endDate}
+  onChange={(v) => setCreateForm((f) => ({ ...f, endDate: v }))}
+/>
               </div>
             </div>
             <div className="space-y-2">

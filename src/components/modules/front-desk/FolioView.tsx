@@ -40,6 +40,7 @@ import { exportToExcel } from '@/lib/export-excel'
 import { useSettingsStore, usePreferencesStore, useFolioContextStore, useNavigationStore, useGuestLedgerContextStore, usePropertyStore } from '@/lib/store'
 import { toast } from 'sonner'
 import { escapeHtml as esc } from '@/lib/escape-html'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -1743,21 +1744,19 @@ function FolioDetailPanel({
                     </SelectContent>
                   </Select>
                   <div className="flex items-center gap-1.5">
-                    <Input
-                      type="date"
-                      value={dateFrom}
-                      onChange={(e) => setDateFrom(e.target.value)}
-                      className="h-7 text-xs w-[130px]"
-                      placeholder="From"
-                    />
+                    <AdDateField
+  value={dateFrom}
+  className="h-7 text-xs w-[130px]"
+  placeholder="From"
+  onChange={(v) => setDateFrom(v)}
+/>
                     <span className="text-xs text-muted-foreground">→</span>
-                    <Input
-                      type="date"
-                      value={dateTo}
-                      onChange={(e) => setDateTo(e.target.value)}
-                      className="h-7 text-xs w-[130px]"
-                      placeholder="To"
-                    />
+                    <AdDateField
+  value={dateTo}
+  className="h-7 text-xs w-[130px]"
+  placeholder="To"
+  onChange={(v) => setDateTo(v)}
+/>
                   </div>
                   {hasActiveFilters && (
                     <button

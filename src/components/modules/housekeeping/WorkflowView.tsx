@@ -28,6 +28,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { cn } from '@/lib/utils'
+import { AdDateField } from '@/components/shared/miti-date-picker'
 import {
   Plus, Search, MoreHorizontal, ChevronDown, ChevronUp,
   CircleDot, Clock, CheckCircle2, AlertCircle,
@@ -689,12 +690,11 @@ export function WorkflowView() {
               </div>
               <div className="grid gap-1.5">
                 <label className="text-xs font-medium">Due Date</label>
-                <Input
-                  type="date"
-                  value={addForm.dueDate}
-                  onChange={(e) => setAddForm({ ...addForm, dueDate: e.target.value })}
-                  className="h-9 text-xs"
-                />
+                <AdDateField
+  value={addForm.dueDate}
+  className="h-9 text-xs"
+  onChange={(v) => setAddForm({ ...addForm, dueDate: v })}
+/>
               </div>
             </div>
           </div>
@@ -933,12 +933,11 @@ export function WorkflowView() {
               </div>
               <div className="grid gap-1.5">
                 <label className="text-xs font-medium">Due Date</label>
-                <Input
-                  type="date"
-                  value={editForm.dueDate}
-                  onChange={(e) => setEditForm({ ...editForm, dueDate: e.target.value })}
-                  className="h-9 text-xs"
-                />
+                <AdDateField
+  value={editForm.dueDate}
+  className="h-9 text-xs"
+  onChange={(v) => setEditForm({ ...editForm, dueDate: v })}
+/>
               </div>
             </div>
           </div>
