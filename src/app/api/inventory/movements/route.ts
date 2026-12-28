@@ -6,8 +6,10 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import type { Prisma } from '@prisma/client'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { healAndRetry } from '@/lib/schema-heal'
 
-// ─── GET — List stock movements with filters ───────────────────
+// ─── Stock movements — list + single manual posting ────────────
+
 export const GET = withModuleResilience(GETHandler)
 
 async function GETHandler(request: NextRequest) {
@@ -87,17 +89,23 @@ async function POSTHandler(request: NextRequest) {
       return cachedError('Inventory item not found', 404)
     }
 
-    // Create the movement record
-    const movement = await db.stockMovement.create({
-      data: {
-        propertyId,
-        inventoryItemId,
-        type,
-        quantity: Number(quantity),
-        reference: reference || null,
-        notes: notes || null,
-      },
-    })
+    // Create the movement record — healAndRetry closes the SQLSTATE 22P03
+    // binary-bind failure class (drifted column type on production
+    // Supabase, observed on StockMovement.quantity) by repairing the
+    // column type and re-running the insert.
+    const movement = await healAndRetry(
+      () => db.stockMovement.create({
+        data: {
+          propertyId,
+          inventoryItemId,
+          type,
+          quantity: Number(quantity),
+          reference: reference || null,
+          notes: notes || null,
+        },
+      }),
+      ['StockMovement'],
+    )
 
     // Update inventory stock
     const qty = Number(quantity)

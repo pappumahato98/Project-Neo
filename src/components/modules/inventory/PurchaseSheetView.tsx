@@ -1078,17 +1078,25 @@ export function PurchaseSheetView() {
   const onVendorChange = (vendorId: string) =>
     setForm((f) => ({ ...f, vendorId, contractId: '' })) // contracts are vendor-scoped
 
-  const onContractChange = (contractId: string) => {
-    const c = (contractsData?.contracts ?? []).find((x) => x.id === contractId)
+  /** Select a contract and re-rate existing lines from its fixed rates.
+   *  Accepts the contract OBJECT too — a freshly created contract is not in
+   *  the (still-refetching) query cache yet, and looking it up by id alone
+   *  would race the refetch and silently skip the re-rate. */
+  const applyContract = (c: VendorContractRef | null) => {
     const rates = new Map(c?.lines.map((l) => [l.inventoryItemId, l.rate]) ?? [])
     setForm((f) => ({
       ...f,
-      contractId,
+      contractId: c?.id ?? '',
       // auto re-rate existing lines from the new contract
       lines: rates.size > 0
         ? f.lines.map((l) => (rates.has(l.inventoryItemId) ? { ...l, unitCost: rates.get(l.inventoryItemId)! } : l))
         : f.lines,
     }))
+  }
+
+  const onContractChange = (contractId: string) => {
+    const c = (contractsData?.contracts ?? []).find((x) => x.id === contractId)
+    applyContract(c ?? null)
   }
 
   // ── Form: AD ↔ BS bidirectional sync (purchase & billing dates) ──
@@ -2675,8 +2683,10 @@ export function PurchaseSheetView() {
           pid={pid}
           onSaved={(contract) => {
             // a contract just created/edited for the selected vendor —
-            // select it in the field (applies its rates to the lines)
-            if (contract.vendorId === form.vendorId) onContractChange(contract.id)
+            // select it in the field (applies its rates to the lines).
+            // Pass the OBJECT: the query cache is still refetching, so an
+            // id-only lookup would miss it and skip the re-rate.
+            if (contract.vendorId === form.vendorId) applyContract(contract)
           }}
         />
         {contractStatusAction && (

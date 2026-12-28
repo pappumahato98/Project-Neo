@@ -6,6 +6,7 @@ import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
 import { postPurchaseOrder } from '@/lib/accounting/auto-post'
+import { healAndRetry } from '@/lib/schema-heal'
 
 // ── Single purchase bill — view + edit (stock recalc) + delete ─
 
@@ -281,7 +282,13 @@ async function PUTHandler(
 
     const resolvedPaymentMode = (paymentMode ?? paymentMethod)?.trim() || null
 
-    const updated = await db.$transaction(async (tx) => {
+    // Atomic transaction wrapped in healAndRetry — a drifted column type
+    // on the production Supabase DB (SQLSTATE 22P03 binary bind, observed
+    // on StockMovement.quantity) is repaired and the edit re-runs whole.
+    // Safe: $transaction is atomic, so the failed attempt persisted
+    // nothing and the stock revert + re-post starts clean.
+    const updated = await healAndRetry(
+      () => db.$transaction(async (tx) => {
       // 1. Revert the OLD lines: stock back out + void movement
       for (const line of existing.lines) {
         if (line.inventoryItemId) {
@@ -414,7 +421,9 @@ async function PUTHandler(
       })
 
       return bill
-    })
+      }),
+      ['PurchaseBill', 'PurchaseBillLine', 'InventoryItem', 'StockMovement', 'JournalEntry'],
+    )
 
     // 6. Replace the previous auto-posted voucher: remove the old journal
     //    entry (inventory-sourced for this bill — its lines cascade), then
@@ -472,8 +481,11 @@ async function DELETEHandler(
     }
 
     // Revert stock + ledger movements for every line, then remove the bill.
-    // Movements of type 'void' keep the audit trail intact.
-    await db.$transaction(async (tx) => {
+    // Movements of type 'void' keep the audit trail intact. Wrapped in
+    // healAndRetry: SQLSTATE 22P03 column-type drift (Supabase, observed on
+    // StockMovement.quantity) is repaired and the delete re-runs whole.
+    await healAndRetry(
+      () => db.$transaction(async (tx) => {
       for (const line of bill.lines) {
         if (line.inventoryItemId) {
           await tx.inventoryItem.update({
@@ -512,7 +524,9 @@ async function DELETEHandler(
           })
         }
       }
-    })
+      }),
+      ['InventoryItem', 'StockMovement', 'JournalEntry', 'PurchaseBill', 'Vendor'],
+    )
 
     afterMutation('inventory')
     broadcastEvent('purchase-bill:deleted', { id: bill.id, billNumber: bill.billNumber })

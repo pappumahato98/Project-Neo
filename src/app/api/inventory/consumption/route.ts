@@ -5,6 +5,7 @@ import { broadcastEvent } from '@/lib/broadcast'
 import { requireAuth } from '@/lib/security/auth-helpers'
 import { cachedJson, cachedError, clearCacheHeaders } from '@/lib/api-response'
 import { withModuleResilience } from '@/lib/resilience/guard'
+import { healAndRetry } from '@/lib/schema-heal'
 
 // ── Consumption — unified stock-out ledger + manual posting ─────
 //
@@ -196,7 +197,11 @@ async function POSTHandler(request: NextRequest) {
     const noteStr = notes?.trim()
     const movementNotes = `[${dept}]${noteStr ? ` ${noteStr}` : ''}`
 
-    await db.$transaction(async (tx) => {
+    // Atomic stock deduction wrapped in healAndRetry — SQLSTATE 22P03
+    // column-type drift (production Supabase, observed on
+    // StockMovement.quantity) is repaired and the posting re-runs whole.
+    await healAndRetry(
+      () => db.$transaction(async (tx) => {
       for (const l of lines) {
         const item = itemById.get(l.inventoryItemId)!
         await tx.inventoryItem.update({
@@ -214,7 +219,9 @@ async function POSTHandler(request: NextRequest) {
           },
         })
       }
-    })
+      }),
+      ['InventoryItem', 'StockMovement'],
+    )
 
     // StockMovement.createdAt defaults to now(); for back-dated entries the
     // ledger keeps the posting time — acceptable for a consumption log.

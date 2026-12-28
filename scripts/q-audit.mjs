@@ -1,0 +1,11 @@
+import { PrismaClient } from '@prisma/client'
+const p = new PrismaClient()
+const items = await p.inventoryItem.findMany({ take: 12, select: { id: true, name: true, unit: true, unitCost: true } })
+console.log('ITEMS:', items.length, JSON.stringify(items.slice(0, 8)))
+const vendors = await p.vendor.findMany({ take: 8, select: { id: true, name: true } })
+console.log('VENDORS:', vendors.length, JSON.stringify(vendors.slice(0, 5)))
+const stores = await p.store.findMany({ take: 8, select: { id: true, name: true } })
+console.log('STORES:', stores.length, JSON.stringify(stores.slice(0, 5)))
+const bills = await p.purchaseBill.count()
+console.log('PURCHASE_BILLS:', bills)
+await p.$disconnect()

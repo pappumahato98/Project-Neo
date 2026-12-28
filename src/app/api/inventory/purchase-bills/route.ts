@@ -8,6 +8,7 @@ import { postPurchaseOrder } from '@/lib/accounting/auto-post'
 import { withModuleResilience } from '@/lib/resilience/guard'
 import { adToBS } from '@/lib/nepali-calendar'
 import { getInventorySettings, consumePurchaseNumberOverride } from '@/lib/inventory-settings-server'
+import { healAndRetry } from '@/lib/schema-heal'
 
 // ── Purchase Sheet — direct vendor purchase bills (no PO) ─────
 //
@@ -388,7 +389,15 @@ async function POSTHandler(request: NextRequest) {
 
     const resolvedPaymentMode = (paymentMode ?? paymentMethod)?.trim() || null
 
-    const bill = await db.$transaction(async (tx) => {
+    // The whole posting runs as ONE atomic transaction wrapped in
+    // healAndRetry — on the production Supabase DB a drifted column type
+    // (SQLSTATE 22P03, observed on StockMovement.quantity: numeric vs the
+    // schema's double precision) kills the binary bind and every purchase
+    // save dies. The heal repairs the drifted column type, then the FULL
+    // transaction re-runs; safe because $transaction is atomic — a failed
+    // attempt persists nothing, so the retry starts from a clean slate.
+    const bill = await healAndRetry(
+      () => db.$transaction(async (tx) => {
       const created = await tx.purchaseBill.create({
         data: {
           propertyId,
@@ -487,7 +496,9 @@ async function POSTHandler(request: NextRequest) {
       }).catch(() => { /* non-fatal */ })
 
       return created
-    })
+    }),
+      ['PurchaseBill', 'PurchaseBillLine', 'InventoryItem', 'StockMovement', 'Vendor'],
+    )
 
     afterMutation('inventory')
     broadcastEvent('purchase-bill:created', { id: bill.id, billNumber: bill.billNumber, totalAmount })
