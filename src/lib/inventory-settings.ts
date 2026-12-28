@@ -35,6 +35,11 @@ export interface InventorySettings {
   purchaseDefaultStore: string
   /** low-stock alert notifications */
   inventoryLowStockAlerts: boolean
+  /** "Add New Purchase" form layout — 'sidebar' = the wireframe layout
+   *  (left Vendor Details column + right items column), 'classic' = the
+   *  previous stacked rows. ADMIN-ONLY: changeable through Inventory
+   *  Settings (PUT /api/settings rejects the key for non-admins). */
+  purchaseFormLayout: 'classic' | 'sidebar'
 }
 
 export const INVENTORY_SETTINGS_DEFAULTS: InventorySettings = {
@@ -50,6 +55,7 @@ export const INVENTORY_SETTINGS_DEFAULTS: InventorySettings = {
   purchasePrintVatBreakdown: true,
   purchaseDefaultStore: '',
   inventoryLowStockAlerts: true,
+  purchaseFormLayout: 'sidebar',
 }
 
 /** Client-side merge: raw settings map (GET /api/settings) → typed + defaults. */
@@ -79,5 +85,6 @@ export function mergeInventorySettings(raw: Record<string, unknown> | undefined)
     purchasePrintVatBreakdown: bool('purchasePrintVatBreakdown'),
     purchaseDefaultStore: typeof raw.purchaseDefaultStore === 'string' ? raw.purchaseDefaultStore : '',
     inventoryLowStockAlerts: bool('inventoryLowStockAlerts'),
+    purchaseFormLayout: raw.purchaseFormLayout === 'classic' ? 'classic' : 'sidebar',
   }
 }

@@ -8,26 +8,31 @@
  *    Attachment / Delete). Rows do NOT open on click — everything goes
  *    through the action menu.
  *  • "Add New Purchase" — a full-form page (module tabs hide while open),
- *    POS-terminal style. Field order mirrors the paper bill:
- *      – ROW 1 — "Vendor Details" card (2-column grid):
- *        fiscal year + store (always the same row) → purchase date
- *        (AD & BS) → billing date (AD & BS — defaults to the purchase
- *        date until edited) → vendor (searchable, separate "+" AFTER the
- *        field) → invoice no. / bill no. → payment mode (searchable,
- *        starts blank — Credit, Cash, Bank, Wallet, ledgers) →
- *        contract (MOU) — a direct blank field. Payment status has NO
- *        field: it is derived from the payment mode (credit → unpaid).
- *      – ROW 2 — "Purchase Items" — full width: sn, item (type to
+ *    POS-terminal style. Field order mirrors the paper bill. TWO
+ *    arrangements are selectable (Inventory Settings → Purchase Form
+ *    Layout — strictly admin only):
+ *      – 'sidebar' (default, the wireframe layout): logo header with the
+ *        "← Back to purchase sheet" pill, a narrow LEFT "Vendor Details"
+ *        column (fiscal year · store · purchase date AD & BS · billing
+ *        date AD & BS — defaults to the purchase date · vendor → invoice
+ *        → payment mode → contract MOU, stacked vertically) and the
+ *        Purchase Items / Items Description / Attachment + Note /
+ *        Billing Summary / save actions filling the RIGHT column;
+ *      – 'classic': the previous stacked rows — Vendor Details card (6-box
+ *        first row + 4-box second row), then Purchase Items, Items
+ *        Description, Attachment + Note / Billing Summary, save actions.
+ *      Common rows (both layouts):
+ *      – "Purchase Items": sn, item (type to
  *        search), qty, auto unit, unit cost, VAT 13% toggle, discount
  *        (amount or %). Enter/Tab on a line opens the next line; empty
  *        open lines never block saving. Below the table: the Total
  *        Amount box, then the Department / Branch field (optional —
  *        when filled the purchase auto-posts a voucher).
- *      – ROW 3 — "Items Description": every added item with VAT + the
+ *      – "Items Description": every added item with VAT + the
  *        overall discount box (Rs or %).
- *      – ROW 4 — LEFT: drag & drop attachment (≤ 1 MB) with the Note box
+ *      – LEFT: drag & drop attachment (≤ 1 MB) with the Note box
  *        BELOW it · RIGHT: "Billing Summary" totals + amount in words.
- *      – ROW 5 — Save actions bottom right: Hold / View Hold / Save /
+ *      – Save actions bottom right: Hold / View Hold / Save /
  *        Save + New (with shortcut keys).
  *  • Bill numbers follow the Inventory Settings rules (default
  *    "PU-{fiscal year}-{seq}" e.g. PU-83/84-01) continuing within the
@@ -69,6 +74,7 @@ import {
   Search, Plus, X, MoreHorizontal, Eye, Printer, Trash2, ArrowLeft, ReceiptText,
   ShoppingCart, CalendarDays, Wallet, FileWarning, MinusCircle, PackagePlus, CheckCircle2,
   PauseCircle, FolderOpen, Paperclip, FileSignature, Save, FilePlus2, Pencil, Upload, Ban, PlayCircle,
+  Building2,
 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 import {
@@ -1254,236 +1260,242 @@ export function PurchaseSheetView() {
   // "ADD NEW PURCHASE" — the full form page (module tabs hidden)
   // ═════════════════════════════════════════════════════════
   if (mode === 'form') {
-    return (
-      <div className="space-y-2">
-        {/* Form header */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => setMode('list')}>
-              <ArrowLeft className="size-3.5" /> Purchase Sheet
-            </Button>
-            <h1 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
-              {editId ? 'Edit Purchase' : 'Add New Purchase'}
-              {editNumber && <Badge variant="outline" className="font-mono text-[11px]">{editNumber}</Badge>}
-            </h1>
-          </div>
+    // ═════════════════════════════════════════════════════════════
+    // Shared field blocks — every vendor/bill field is defined ONCE,
+    // then arranged by the active form layout (Inventory Settings →
+    // Purchase Form Layout — strictly admin only):
+    //   • 'sidebar' (default, the wireframe layout) — a narrow LEFT
+    //     "Vendor Details" column with the fields stacked vertically;
+    //     Purchase Items / Items Description / Attachment + Note /
+    //     Billing Summary / save actions fill the RIGHT column;
+    //   • 'classic' — the previous stacked rows (first row = fiscal
+    //     year · store · purchase date AD/BS · billing date AD/BS,
+    //     second row = vendor → invoice → payment mode → contract).
+    // ═════════════════════════════════════════════════════════════
+
+    /** Active layout — 'classic' = the previous stacked arrangement. */
+    const classicLayout = invSettings.purchaseFormLayout === 'classic'
+
+    // Fiscal year — the running year + the finance-enabled years
+    const fyField = (
+      <div className="space-y-1.5">
+        <Label>Fiscal Year *</Label>
+        <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
+          <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Fiscal year">
+            <SelectValue placeholder="Select fiscal year" />
+          </SelectTrigger>
+          <SelectContent>
+            {fyOptions.map((fy) => (
+              <SelectItem key={fy} value={fy} className="text-xs">{fy}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {formTouched && formFyMissing && <FieldError>Fiscal year is required</FieldError>}
+      </div>
+    )
+
+    // Store that received the items
+    const storeField = (
+      <div className="space-y-1.5">
+        <Label>Store</Label>
+        <SearchableSelect
+          options={storeOptionList}
+          value={form.store}
+          onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
+          placeholder="Type or pick a store…"
+          emptyText="No stores yet — type a name and press Use"
+          allowFreeText
+          allowClear
+          aria-label="Store that received the items"
+        />
+      </div>
+    )
+
+    // Purchase date — AD (modern calendar) & BS (Nepali calendar)
+    const purchaseAdField = (
+      <div className="space-y-1.5">
+        <Label>Purchase Date (AD) *</Label>
+        <AdDateField
+          value={form.purchaseDate}
+          onChange={onPurchaseDateChange}
+          aria-label="Purchase date in AD"
+        />
+        {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
+      </div>
+    )
+    const purchaseBsField = (
+      <div className="space-y-1.5">
+        <Label>Purchase Date (BS)</Label>
+        <BsDateField
+          miti={form.purchaseMitiBS}
+          onChange={onPurchaseMitiChange}
+          invalid={purchaseMitiInvalid}
+          aria-label="Purchase miti in Bikram Sambat"
+        />
+        {purchaseMitiInvalid && <FieldError>Valid BS date</FieldError>}
+      </div>
+    )
+
+    // Billing date — defaults to the purchase date until edited
+    const billAdField = (
+      <div className="space-y-1.5">
+        <Label>Billing Date (AD) *</Label>
+        <AdDateField
+          value={form.billDate}
+          onChange={onBillDateChange}
+          aria-label="Billing date in AD"
+        />
+        {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
+      </div>
+    )
+    const billBsField = (
+      <div className="space-y-1.5">
+        <Label>Billing Date (BS)</Label>
+        <BsDateField
+          miti={form.mitiBS}
+          onChange={onMitiChange}
+          invalid={mitiInvalid}
+          aria-label="Billing miti in Bikram Sambat"
+        />
+        {mitiInvalid && <FieldError>Valid BS date</FieldError>}
+      </div>
+    )
+
+    // Vendor — searchable, "+" add button AFTER the field
+    const vendorField = (
+      <div className="space-y-1.5">
+        <Label>Vendor / Suppliers *</Label>
+        <div className="flex items-center gap-1.5">
+          <SearchableSelect
+            className="flex-1"
+            triggerClassName="flex-1"
+            options={vendorOptions}
+            value={form.vendorId}
+            onValueChange={onVendorChange}
+            placeholder="Type to find a vendor…"
+            emptyText="No active vendors — add one with +"
+            aria-label="Select vendor"
+          />
+          <Button
+            type="button" variant="outline" size="icon" className="size-8 shrink-0"
+            onClick={() => setVendorOpen(true)}
+            aria-label="Add new vendor"
+            title="Add new vendor"
+          >
+            <Plus className="size-4" />
+          </Button>
         </div>
+        {formTouched && formVendorMissing && <FieldError>Vendor is required</FieldError>}
+      </div>
+    )
 
-        {/* ── Row 1 — Vendor Details. The FIRST ROW always holds exactly
-              these 6 field boxes: fiscal year · store · purchase date AD ·
-              purchase date BS (Nepali calendar) · billing date AD ·
-              billing date BS (Nepali calendar — defaults to the purchase
-              date). The second row: vendor → invoice → payment mode →
-              contract (MOU). Payment status has NO field: it is derived
-              from the payment mode (credit → unpaid). ── */}
-        <Card className="p-3">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
+    const invoiceField = (
+      <div className="space-y-1.5">
+        <Label>Invoice No. / Bill No. *</Label>
+        <Input
+          placeholder="e.g., INV-2045"
+          className="h-8 text-xs"
+          value={form.invoiceNumber}
+          onChange={(e) => setForm((f) => ({ ...f, invoiceNumber: e.target.value }))}
+        />
+        {formTouched && formInvoiceMissing && <FieldError>Invoice / bill no. is required</FieldError>}
+      </div>
+    )
 
-          {/* FIRST ROW — the 6 date/store/fiscal boxes */}
-          <div className="grid gap-x-3 gap-y-2.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
-            <div className="space-y-1.5">
-              <Label>Fiscal Year *</Label>
-              <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
-                <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Fiscal year">
-                  <SelectValue placeholder="Select fiscal year" />
-                </SelectTrigger>
-                <SelectContent>
-                  {fyOptions.map((fy) => (
-                    <SelectItem key={fy} value={fy} className="text-xs">{fy}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {formTouched && formFyMissing && <FieldError>Fiscal year is required</FieldError>}
-            </div>
+    // Payment mode — always blank, picked manually (Credit first)
+    const payModeField = (
+      <div className="space-y-1.5">
+        <Label>Payment Mode *</Label>
+        <SearchableSelect
+          options={payModeOptions}
+          value={form.paymentMode}
+          onValueChange={(v) => setForm((f) => ({ ...f, paymentMode: v }))}
+          placeholder="Select mode — Credit, Cash, Bank…"
+          emptyText="No payment modes found"
+          aria-label="Payment mode"
+        />
+        {formTouched && formModeMissing && <FieldError>Payment mode is required</FieldError>}
+      </div>
+    )
 
-            <div className="space-y-1.5">
-              <Label>Store</Label>
-              <SearchableSelect
-                options={storeOptionList}
-                value={form.store}
-                onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
-                placeholder="Type or pick a store…"
-                emptyText="No stores yet — type a name and press Use"
-                allowFreeText
-                allowClear
-                aria-label="Store that received the items"
-              />
-            </div>
+    // Contract (MOU) — blank field + management menu (add / edit /
+    // hold / suspend — never delete) AFTER it
+    const contractField = (
+      <div className="space-y-1.5">
+        <Label>Contract (MOU)</Label>
+        <div className="flex items-center gap-1.5">
+          <SearchableSelect
+            className="flex-1"
+            triggerClassName="flex-1"
+            options={contractOptions}
+            value={form.contractId}
+            onValueChange={onContractChange}
+            placeholder={form.vendorId
+              ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates')
+              : 'Select a vendor first'}
+            emptyText="No active contracts for this vendor"
+            allowClear
+            disabled={!form.vendorId}
+            aria-label="Contract (MOU) for fixed rates"
+          />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button" variant="outline" size="icon" className="size-8 shrink-0"
+                disabled={!form.vendorId}
+                aria-label="Contract menu — add, edit, hold or suspend"
+                title="Contract menu — add, edit, hold or suspend"
+              >
+                <FileSignature className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem className="gap-2 text-xs" onClick={() => { setContractEditing(null); setContractFormOpen(true) }}>
+                <Plus className="size-3.5" /> Add New Contract…
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="gap-2 text-xs"
+                disabled={!selectedContract}
+                onClick={() => { if (selectedContract) { setContractEditing(selectedContract); setContractFormOpen(true) } }}
+              >
+                <Pencil className="size-3.5" /> Edit Selected Contract
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="gap-2 text-xs"
+                disabled={!selectedContract || selectedContract.status !== 'active'}
+                onClick={() => selectedContract && setContractStatusAction({ contract: selectedContract, action: 'hold' })}
+              >
+                <PauseCircle className="size-3.5 text-amber-500" /> Hold Selected…
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="gap-2 text-xs"
+                disabled={!selectedContract || selectedContract.status === 'suspended' || selectedContract.status === 'held'}
+                onClick={() => selectedContract && setContractStatusAction({ contract: selectedContract, action: 'suspend' })}
+              >
+                <Ban className="size-3.5 text-violet-500" /> Suspend Selected…
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="gap-2 text-xs"
+                disabled={!selectedContract || (selectedContract.status !== 'held' && selectedContract.status !== 'suspended')}
+                onClick={() => selectedContract && setContractStatusAction({ contract: selectedContract, action: 'resume' })}
+              >
+                <PlayCircle className="size-3.5 text-green-600" /> Resume Selected
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        {selectedContract?.statusReason && (
+          <p className="truncate text-[10px] italic text-muted-foreground" title={`"${selectedContract.statusReason}"`}>
+            {selectedContract.status}: &ldquo;{selectedContract.statusReason}&rdquo;
+          </p>
+        )}
+      </div>
+    )
 
-            {/* Purchase date — AD (modern calendar) & BS (Nepali calendar) */}
-            <div className="space-y-1.5">
-              <Label>Purchase Date (AD) *</Label>
-              <AdDateField
-                value={form.purchaseDate}
-                onChange={onPurchaseDateChange}
-                aria-label="Purchase date in AD"
-              />
-              {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
-            </div>
-            <div className="space-y-1.5">
-              <Label>Purchase Date (BS)</Label>
-              <BsDateField
-                miti={form.purchaseMitiBS}
-                onChange={onPurchaseMitiChange}
-                invalid={purchaseMitiInvalid}
-                aria-label="Purchase miti in Bikram Sambat"
-              />
-              {purchaseMitiInvalid && <FieldError>Valid BS date</FieldError>}
-            </div>
-
-            {/* Billing date — defaults to the purchase date until edited */}
-            <div className="space-y-1.5">
-              <Label>Billing Date (AD) *</Label>
-              <AdDateField
-                value={form.billDate}
-                onChange={onBillDateChange}
-                aria-label="Billing date in AD"
-              />
-              {formTouched && formDateMissing && <FieldError>Date is required</FieldError>}
-            </div>
-            <div className="space-y-1.5">
-              <Label>Billing Date (BS)</Label>
-              <BsDateField
-                miti={form.mitiBS}
-                onChange={onMitiChange}
-                invalid={mitiInvalid}
-                aria-label="Billing miti in Bikram Sambat"
-              />
-              {mitiInvalid && <FieldError>Valid BS date</FieldError>}
-            </div>
-          </div>
-
-          {/* SECOND ROW — vendor, invoice, payment mode, contract (MOU) */}
-          <div className="mt-2.5 grid gap-x-3 gap-y-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-            {/* Vendor — searchable, "+" add button AFTER the field */}
-            <div className="space-y-1.5">
-              <Label>Vendor / Suppliers *</Label>
-              <div className="flex items-center gap-1.5">
-                <SearchableSelect
-                  className="flex-1"
-                  triggerClassName="flex-1"
-                  options={vendorOptions}
-                  value={form.vendorId}
-                  onValueChange={onVendorChange}
-                  placeholder="Type to find a vendor…"
-                  emptyText="No active vendors — add one with +"
-                  aria-label="Select vendor"
-                />
-                <Button
-                  type="button" variant="outline" size="icon" className="size-8 shrink-0"
-                  onClick={() => setVendorOpen(true)}
-                  aria-label="Add new vendor"
-                  title="Add new vendor"
-                >
-                  <Plus className="size-4" />
-                </Button>
-              </div>
-              {formTouched && formVendorMissing && <FieldError>Vendor is required</FieldError>}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>Invoice No. / Bill No. *</Label>
-              <Input
-                placeholder="e.g., INV-2045"
-                className="h-8 text-xs"
-                value={form.invoiceNumber}
-                onChange={(e) => setForm((f) => ({ ...f, invoiceNumber: e.target.value }))}
-              />
-              {formTouched && formInvoiceMissing && <FieldError>Invoice / bill no. is required</FieldError>}
-            </div>
-
-            {/* Payment mode — always blank, picked manually (Credit first) */}
-            <div className="space-y-1.5">
-              <Label>Payment Mode *</Label>
-              <SearchableSelect
-                options={payModeOptions}
-                value={form.paymentMode}
-                onValueChange={(v) => setForm((f) => ({ ...f, paymentMode: v }))}
-                placeholder="Select mode — Credit, Cash, Bank…"
-                emptyText="No payment modes found"
-                aria-label="Payment mode"
-              />
-              {formTouched && formModeMissing && <FieldError>Payment mode is required</FieldError>}
-            </div>
-
-            {/* Contract (MOU) — blank field + management menu (add / edit /
-                hold / suspend — never delete) AFTER it */}
-            <div className="space-y-1.5">
-              <Label>Contract (MOU)</Label>
-              <div className="flex items-center gap-1.5">
-                <SearchableSelect
-                  className="flex-1"
-                  triggerClassName="flex-1"
-                  options={contractOptions}
-                  value={form.contractId}
-                  onValueChange={onContractChange}
-                  placeholder={form.vendorId
-                    ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates')
-                    : 'Select a vendor first'}
-                  emptyText="No active contracts for this vendor"
-                  allowClear
-                  disabled={!form.vendorId}
-                  aria-label="Contract (MOU) for fixed rates"
-                />
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button" variant="outline" size="icon" className="size-8 shrink-0"
-                      disabled={!form.vendorId}
-                      aria-label="Contract menu — add, edit, hold or suspend"
-                      title="Contract menu — add, edit, hold or suspend"
-                    >
-                      <FileSignature className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-52">
-                    <DropdownMenuItem className="gap-2 text-xs" onClick={() => { setContractEditing(null); setContractFormOpen(true) }}>
-                      <Plus className="size-3.5" /> Add New Contract…
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="gap-2 text-xs"
-                      disabled={!selectedContract}
-                      onClick={() => { if (selectedContract) { setContractEditing(selectedContract); setContractFormOpen(true) } }}
-                    >
-                      <Pencil className="size-3.5" /> Edit Selected Contract
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      className="gap-2 text-xs"
-                      disabled={!selectedContract || selectedContract.status !== 'active'}
-                      onClick={() => selectedContract && setContractStatusAction({ contract: selectedContract, action: 'hold' })}
-                    >
-                      <PauseCircle className="size-3.5 text-amber-500" /> Hold Selected…
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="gap-2 text-xs"
-                      disabled={!selectedContract || selectedContract.status === 'suspended' || selectedContract.status === 'held'}
-                      onClick={() => selectedContract && setContractStatusAction({ contract: selectedContract, action: 'suspend' })}
-                    >
-                      <Ban className="size-3.5 text-violet-500" /> Suspend Selected…
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="gap-2 text-xs"
-                      disabled={!selectedContract || (selectedContract.status !== 'held' && selectedContract.status !== 'suspended')}
-                      onClick={() => selectedContract && setContractStatusAction({ contract: selectedContract, action: 'resume' })}
-                    >
-                      <PlayCircle className="size-3.5 text-green-600" /> Resume Selected
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-              {selectedContract?.statusReason && (
-                <p className="truncate text-[10px] italic text-muted-foreground" title={`"${selectedContract.statusReason}"`}>
-                  {selectedContract.status}: &ldquo;{selectedContract.statusReason}&rdquo;
-                </p>
-              )}
-            </div>
-          </div>
-        </Card>
-
-        {/* ── Row 2 — Purchase Items — full width, right after the Vendor
-            Details card, with the Total Amount box and the Department /
-            Branch field below the table ── */}
+    /* ── Purchase Items — full width card with the Total Amount box and
+       the Department / Branch field below the table ── */
+    const purchaseItemsCard = (
         <Card className="p-3">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Items</h3>
@@ -1745,9 +1757,11 @@ export function PurchaseSheetView() {
             </div>
           </div>
         </Card>
+    )
 
-        {/* ── Row 3 — Items Description (full width, after the Purchase
-            Items table) with the overall discount ── */}
+    /* ── Items Description — every added item with VAT + the overall
+       discount ── */
+    const itemsDescriptionCard = (
         <Card className="p-3">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Description</h3>
@@ -1827,10 +1841,14 @@ export function PurchaseSheetView() {
             )}
           </div>
         </Card>
+    )
 
-        {/* ── Row 4 — Attachment (note box BELOW it) on the left ·
-            Billing Summary on the right ── */}
-        <div className="grid gap-2 lg:grid-cols-2">
+    /* ── Bottom area — LEFT: Attachment with the Note box BELOW it ·
+       RIGHT: Billing Summary (same arrangement in both layouts; the
+       sidebar layout opens the two columns one breakpoint later since
+       its content column is already narrower) ── */
+    const bottomArea = (
+        <div className={cn('grid gap-2', classicLayout ? 'lg:grid-cols-2' : 'xl:grid-cols-2')}>
           <div className="space-y-2">
             {/* Attachment — click or drag & drop (≤ 1 MB) */}
             <Card className="p-3">
@@ -1946,8 +1964,10 @@ export function PurchaseSheetView() {
             </div>
           </Card>
         </div>
+    )
 
-        {/* ── Row 5 — Save actions (bottom right, with shortcuts) ── */}
+    /* ── Save actions (bottom right, with shortcuts) ── */
+    const saveRow = (
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-2.5">
           <Button
             type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
@@ -1982,6 +2002,120 @@ export function PurchaseSheetView() {
             <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Ctrl+⇧S</kbd>
           </Button>
         </div>
+    )
+
+    /** Right-column content — identical in both layouts. */
+    const mainContent = (
+      <>
+        {purchaseItemsCard}
+        {itemsDescriptionCard}
+        {bottomArea}
+        {saveRow}
+      </>
+    )
+
+    return (
+      <div className="space-y-2">
+        {classicLayout ? (
+          <>
+            {/* ── CLASSIC layout — the previous stacked rows ── */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => setMode('list')}>
+                  <ArrowLeft className="size-3.5" /> Purchase Sheet
+                </Button>
+                <h1 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-700 dark:text-gray-200 tracking-tight">
+                  {editId ? 'Edit Purchase' : 'Add New Purchase'}
+                  {editNumber && <Badge variant="outline" className="font-mono text-[11px]">{editNumber}</Badge>}
+                </h1>
+              </div>
+            </div>
+
+            {/* Vendor Details — first row = the 6 date/store/fiscal
+                boxes, second row = vendor → invoice → payment mode →
+                contract (MOU) */}
+            <Card className="p-3">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
+              <div className="grid gap-x-3 gap-y-2.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+                {fyField}
+                {storeField}
+                {purchaseAdField}
+                {purchaseBsField}
+                {billAdField}
+                {billBsField}
+              </div>
+              <div className="mt-2.5 grid gap-x-3 gap-y-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+                {vendorField}
+                {invoiceField}
+                {payModeField}
+                {contractField}
+              </div>
+            </Card>
+
+            {mainContent}
+          </>
+        ) : (
+          <>
+            {/* ── SIDEBAR layout (default) — the wireframe arrangement:
+                logo header with the "← Back to purchase sheet" pill, a
+                narrow LEFT "Vendor Details" column, and the Purchase
+                Items → Items Description → Attachment + Note / Billing
+                Summary → save actions filling the RIGHT column ── */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="flex aspect-square size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white shadow-sm"
+                  aria-hidden
+                >
+                  <Building2 className="size-5" />
+                </div>
+                <div className="min-w-0">
+                  <h1 className="text-sm font-semibold tracking-tight text-gray-700 dark:text-gray-200">Inventory</h1>
+                  <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+                    {editId ? 'Edit Purchase' : 'Add New Purchase'}
+                    {editNumber && <span className="font-mono">{editNumber}</span>}
+                    <span className="hidden sm:inline">· {activeProperty?.name}</span>
+                  </p>
+                </div>
+              </div>
+              <Button
+                variant="outline" size="sm"
+                className="h-8 rounded-full gap-1.5 px-3.5 text-xs"
+                onClick={() => setMode('list')}
+              >
+                <ArrowLeft className="size-3.5" /> Back to purchase sheet
+              </Button>
+            </div>
+
+            <div className="grid items-start gap-2 lg:grid-cols-[300px_minmax(0,1fr)]">
+              {/* LEFT — Vendor Details (narrow sticky column, fields
+                  stacked vertically — fiscal year first, then the
+                  date/store fields, then vendor → invoice → payment
+                  mode → contract) */}
+              <Card className="p-3 lg:sticky lg:top-2 lg:max-h-[calc(100vh-1rem)] lg:overflow-y-auto">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
+                <div className="space-y-2.5">
+                  {fyField}
+                  {storeField}
+                  {purchaseAdField}
+                  {purchaseBsField}
+                  {billAdField}
+                  {billBsField}
+                  <div className="border-t border-border" aria-hidden />
+                  {vendorField}
+                  {invoiceField}
+                  {payModeField}
+                  {contractField}
+                </div>
+              </Card>
+
+              {/* RIGHT — purchase content column */}
+              <div className="min-w-0 space-y-2">
+                {mainContent}
+              </div>
+            </div>
+          </>
+        )}
 
         {/* ── Inline "create new inventory item" dialog ── */}
         <Dialog open={newItemOpen} onOpenChange={setNewItemOpen}>

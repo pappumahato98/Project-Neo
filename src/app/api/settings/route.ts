@@ -430,6 +430,26 @@ async function PUTHandler(request: NextRequest) {
 
     const body: Record<string, unknown> = await request.json()
 
+    // Purchase form layout — STRICTLY admin-only (Inventory Settings →
+    // Purchase Form Layout). A non-admin trying to CHANGE the key gets a
+    // 403; an unchanged echo of the current value (e.g. the settings page
+    // saving the whole draft) is silently skipped so unrelated settings
+    // can still be saved.
+    if ('purchaseFormLayout' in body) {
+      const incoming = String(body.purchaseFormLayout)
+      if (auth.user.role !== 'admin') {
+        const current = await db.systemSetting.findFirst({
+          where: { key: 'purchaseFormLayout', propertyId },
+          select: { value: true, type: true },
+        })
+        const currentValue = current ? parseValue(current.value, current.type) : undefined
+        if (incoming !== String(currentValue ?? 'sidebar')) {
+          return cachedError('Only admins can change the purchase form layout', 403, 'forbidden:purchaseFormLayout')
+        }
+        delete body.purchaseFormLayout
+      }
+    }
+
     const entries = Object.entries(body).filter(([key, value]) => {
       // SECURITY FIX (H-3): a sensitive value echoing the read-time mask back
       // means "unchanged" — skip it instead of overwriting the stored secret

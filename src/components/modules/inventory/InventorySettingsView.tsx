@@ -14,6 +14,11 @@
  *  • Purchase Print Layout — default print format, paper size, auto-print
  *    after save and the toggles for the printed blocks (amount in words,
  *    signature lines, VAT breakdown).
+ *  • Purchase Form Layout — pick the "Add New Purchase" arrangement:
+ *    'sidebar' (the wireframe layout — left Vendor Details column) or
+ *    'classic' (the previous stacked rows). STRICTLY ADMIN ONLY — the
+ *    control is locked for everyone else and the API rejects layout
+ *    changes from non-admins.
  *  • General — default store for new purchases and low-stock alerts.
  */
 
@@ -37,10 +42,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import {
   Settings, Store as StoreIcon, Building2, Hash, Printer, SlidersHorizontal,
-  Plus, Pencil, Trash2, Star, Package, ReceiptText, BellRing,
+  Plus, Pencil, Trash2, Star, Package, ReceiptText, BellRing, LayoutTemplate, Lock, CheckCircle2,
 } from 'lucide-react'
 import { EmptyState, LoadingState, ErrorState, FieldError } from '@/components/shared/states'
-import { usePropertyStore } from '@/lib/store'
+import { usePropertyStore, useAuthStore } from '@/lib/store'
 import { mergeInventorySettings, INVENTORY_SETTINGS_DEFAULTS, type InventorySettings } from '@/lib/inventory-settings'
 
 // ── Types ────────────────────────────────────────────────────
@@ -120,6 +125,11 @@ export function InventorySettingsView() {
   const activeProperty = usePropertyStore((s) => s.activeProperty)
   const pid = activeProperty?.id
   const queryClient = useQueryClient()
+
+  // The purchase form layout is STRICTLY admin-only — non-admins see
+  // the current layout but cannot change it (the API rejects the key
+  // for them too).
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
 
   // ── Settings draft (numbering + print layout + general) ──
   const [draft, setDraft] = useState<InventorySettings>(INVENTORY_SETTINGS_DEFAULTS)
@@ -207,6 +217,9 @@ export function InventorySettingsView() {
         purchasePrintVatBreakdown: s.purchasePrintVatBreakdown,
         purchaseDefaultStore: s.purchaseDefaultStore,
         inventoryLowStockAlerts: s.inventoryLowStockAlerts,
+        // admin-only key — never sent by non-admins (the API would
+        // reject a real change with 403)
+        ...(isAdmin ? { purchaseFormLayout: s.purchaseFormLayout } : {}),
       }),
     }),
     onSuccess: () => {
@@ -662,6 +675,125 @@ export function InventorySettingsView() {
                   />
                 </label>
               </div>
+            </CardContent>
+          )}
+        </Card>
+
+        {/* ══════════ Purchase Form Layout (strictly admin only) ══════════ */}
+        <Card className="p-3 xl:col-span-2">
+          <div className="mb-2 flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <LayoutTemplate className="size-3.5 text-cyan-600" />
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Form Layout</h3>
+            </div>
+            {!isAdmin && (
+              <Badge variant="outline" className="gap-1 border-amber-300 bg-amber-50 px-1.5 py-0 text-[10px] text-amber-700 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                <Lock className="size-2.5" /> Admin only
+              </Badge>
+            )}
+          </div>
+          {settingsError ? (
+            <ErrorState message="Could not load settings" onRetry={() => void refetchSettings()} retryLabel="Retry" />
+          ) : settingsLoading ? (
+            <LoadingState variant="table" rows={2} columns={2} />
+          ) : (
+            <CardContent className="space-y-2.5 p-0">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {/* Sidebar (new) */}
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => patch({ purchaseFormLayout: 'sidebar' })}
+                  aria-label="Sidebar form layout — left vendor details column"
+                  aria-pressed={draft.purchaseFormLayout === 'sidebar'}
+                  className={cn(
+                    'rounded-lg border p-2.5 text-left transition-colors',
+                    draft.purchaseFormLayout === 'sidebar'
+                      ? 'border-cyan-500 bg-cyan-50/50 ring-1 ring-cyan-500/40 dark:bg-cyan-950/30'
+                      : 'border-border hover:bg-muted/50',
+                    !isAdmin && 'cursor-not-allowed opacity-60 hover:bg-transparent',
+                  )}
+                >
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-semibold">Sidebar <span className="font-normal text-muted-foreground">(new)</span></span>
+                    {draft.purchaseFormLayout === 'sidebar' ? (
+                      <CheckCircle2 className="size-4 text-cyan-600" />
+                    ) : (
+                      <span className="text-[10px] text-muted-foreground">select</span>
+                    )}
+                  </div>
+                  {/* mini preview — narrow vendor column + right content */}
+                  <div className="rounded-md border border-border bg-muted/30 p-1.5" aria-hidden>
+                    <div className="flex gap-1.5">
+                      <div className="flex h-20 w-8 flex-col gap-1 rounded-sm border border-border bg-background p-1">
+                        <div className="h-1 rounded-full bg-cyan-600/50" />
+                        <div className="h-1 rounded-full bg-muted-foreground/30" />
+                        <div className="h-1 rounded-full bg-muted-foreground/30" />
+                        <div className="h-1 rounded-full bg-muted-foreground/30" />
+                        <div className="h-1 rounded-full bg-muted-foreground/30" />
+                        <div className="mt-auto h-1 rounded-full bg-muted-foreground/30" />
+                      </div>
+                      <div className="flex flex-1 flex-col gap-1">
+                        <div className="h-3.5 rounded-sm border border-border bg-background" />
+                        <div className="flex-1 rounded-sm border border-border bg-background" />
+                        <div className="flex gap-1">
+                          <div className="h-3.5 flex-1 rounded-sm border border-border bg-background" />
+                          <div className="h-3.5 flex-1 rounded-sm border border-border bg-background" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="mt-1.5 text-[10px] text-muted-foreground">Vendor details in a left column — items, description and billing fill the right.</p>
+                </button>
+
+                {/* Classic (previous) */}
+                <button
+                  type="button"
+                  disabled={!isAdmin}
+                  onClick={() => patch({ purchaseFormLayout: 'classic' })}
+                  aria-label="Classic form layout — stacked rows"
+                  aria-pressed={draft.purchaseFormLayout === 'classic'}
+                  className={cn(
+                    'rounded-lg border p-2.5 text-left transition-colors',
+                    draft.purchaseFormLayout === 'classic'
+                      ? 'border-cyan-500 bg-cyan-50/50 ring-1 ring-cyan-500/40 dark:bg-cyan-950/30'
+                      : 'border-border hover:bg-muted/50',
+                    !isAdmin && 'cursor-not-allowed opacity-60 hover:bg-transparent',
+                  )}
+                >
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-semibold">Classic <span className="font-normal text-muted-foreground">(previous)</span></span>
+                    {draft.purchaseFormLayout === 'classic' ? (
+                      <CheckCircle2 className="size-4 text-cyan-600" />
+                    ) : (
+                      <span className="text-[10px] text-muted-foreground">select</span>
+                    )}
+                  </div>
+                  {/* mini preview — stacked full-width rows */}
+                  <div className="flex h-20 flex-col gap-1 rounded-md border border-border bg-muted/30 p-1.5" aria-hidden>
+                    <div className="grid grid-cols-6 gap-1">
+                      {Array.from({ length: 6 }).map((_, i) => (
+                        <div key={i} className="h-2 rounded-sm border border-border bg-background" />
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {Array.from({ length: 4 }).map((_, i) => (
+                        <div key={i} className="h-2 rounded-sm border border-border bg-background" />
+                      ))}
+                    </div>
+                    <div className="flex-1 rounded-sm border border-border bg-background" />
+                    <div className="flex gap-1">
+                      <div className="h-2.5 flex-1 rounded-sm border border-border bg-background" />
+                      <div className="h-2.5 flex-1 rounded-sm border border-border bg-background" />
+                    </div>
+                  </div>
+                  <p className="mt-1.5 text-[10px] text-muted-foreground">The previous stacked arrangement — full-width rows, six fields per row.</p>
+                </button>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Applies to everyone&rsquo;s &ldquo;Add New Purchase&rdquo; form. {!isAdmin && 'Only admin users can change the layout — '}
+                {isAdmin ? 'Changed here, applied immediately.' : 'ask an admin to change it.'}
+              </p>
             </CardContent>
           )}
         </Card>
