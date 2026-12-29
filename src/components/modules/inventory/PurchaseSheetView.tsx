@@ -1509,35 +1509,34 @@ export function PurchaseSheetView() {
       </div>
     )
 
-    // Store that received the items — with the yellow "+ Add" circle to
-    // create a store on the fly (user annotation on the wireframe)
+    // Store that received the items — the yellow "+ Add" circle sits on
+    // the LABEL row (annotation arrow: button → label), leaving the
+    // input box below the full field width
     const storeField = (
       <div className="space-y-1.5">
-        <Label>Store</Label>
-        <div className="flex items-center gap-1.5">
-          <SearchableSelect
-            className="min-w-0 flex-1"
-            triggerClassName="min-w-0 flex-1"
-            options={storeOptionList}
-            value={form.store}
-            onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
-            placeholder="Type or pick a store…"
-            emptyText="No stores yet — use the yellow + to create one"
-            allowFreeText
-            allowClear
-            aria-label="Store that received the items"
-          />
+        <div className="flex items-center justify-between gap-1.5">
+          <Label>Store</Label>
           {/* yellow circle "+ Add" — quick-create store */}
           <button
             type="button"
             onClick={() => setStoreOpen(true)}
             aria-label="Add new store"
             title="Add — create a new store"
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-amber-400/40 dark:bg-amber-500 dark:text-amber-950"
+            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-amber-400/40 dark:bg-amber-500 dark:text-amber-950"
           >
-            <Plus className="size-4" strokeWidth={2.5} />
+            <Plus className="size-3.5" strokeWidth={2.5} />
           </button>
         </div>
+        <SearchableSelect
+          options={storeOptionList}
+          value={form.store}
+          onValueChange={(v) => setForm((f) => ({ ...f, store: v }))}
+          placeholder="Type or pick a store…"
+          emptyText="No stores yet — use the yellow + to create one"
+          allowFreeText
+          allowClear
+          aria-label="Store that received the items"
+        />
       </div>
     )
 
@@ -1591,45 +1590,46 @@ export function PurchaseSheetView() {
       </div>
     )
 
-    // Vendor — searchable, with the yellow circle "+ Add" (create a new
-    // vendor) and the red circle X (remove the selected vendor) — the
-    // annotations on the vendor-details wireframe
+    // Vendor — searchable. Per the annotation arrows, the yellow circle
+    // "+ Add" (create vendor) AND the red circle cross (remove the
+    // selected vendor) sit up on the LABEL row — the search box below
+    // gets the full field width
     const vendorField = (
       <div className="space-y-1.5">
-        <Label>Vendor / Suppliers *</Label>
-        <div className="flex items-center gap-1.5">
-          <SearchableSelect
-            className="min-w-0 flex-1"
-            triggerClassName="min-w-0 flex-1"
-            options={vendorOptions}
-            value={form.vendorId}
-            onValueChange={onVendorChange}
-            placeholder="Type to find a vendor…"
-            emptyText="No active vendors — add one with the yellow +"
-            aria-label="Select vendor"
-          />
-          {/* yellow circle "+ Add" — create a new vendor */}
-          <button
-            type="button"
-            onClick={() => setVendorOpen(true)}
-            aria-label="Add new vendor"
-            title="Add — create a new vendor"
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-amber-400/40 dark:bg-amber-500 dark:text-amber-950"
-          >
-            <Plus className="size-4" strokeWidth={2.5} />
-          </button>
-          {/* red circle cross — remove the selected vendor */}
-          <button
-            type="button"
-            onClick={() => onVendorChange('')}
-            disabled={!form.vendorId}
-            aria-label="Remove selected vendor"
-            title="Remove — clear the selected vendor"
-            className="flex size-8 shrink-0 items-center justify-center rounded-full border border-red-200 bg-red-50 text-red-600 transition-colors hover:bg-red-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-red-400/40 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-900 dark:bg-red-950 dark:text-red-400 dark:hover:bg-red-900"
-          >
-            <X className="size-4" />
-          </button>
+        <div className="flex items-center justify-between gap-1.5">
+          <Label>Vendor / Suppliers *</Label>
+          <div className="flex items-center gap-2">
+            {/* yellow circle "+ Add" — create a new vendor */}
+            <button
+              type="button"
+              onClick={() => setVendorOpen(true)}
+              aria-label="Add new vendor"
+              title="Add — create a new vendor"
+              className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-amber-400/40 dark:bg-amber-500 dark:text-amber-950"
+            >
+              <Plus className="size-3.5" strokeWidth={2.5} />
+            </button>
+            {/* red circle cross — remove the selected vendor */}
+            <button
+              type="button"
+              onClick={() => onVendorChange('')}
+              disabled={!form.vendorId}
+              aria-label="Remove selected vendor"
+              title="Remove — clear the selected vendor"
+              className="flex size-7 shrink-0 items-center justify-center rounded-full border border-red-200 bg-red-50 text-red-600 transition-colors hover:bg-red-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-red-400/40 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-900 dark:bg-red-950 dark:text-red-400 dark:hover:bg-red-900"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
         </div>
+        <SearchableSelect
+          options={vendorOptions}
+          value={form.vendorId}
+          onValueChange={onVendorChange}
+          placeholder="Type to find a vendor…"
+          emptyText="No active vendors — add one with the yellow +"
+          aria-label="Select vendor"
+        />
         {formTouched && formVendorMissing && <FieldError>Vendor is required</FieldError>}
       </div>
     )
@@ -2281,10 +2281,12 @@ export function PurchaseSheetView() {
 
             {/* Vendor Details — first row = the 6 date/store/fiscal
                 boxes, second row = vendor → invoice → payment mode →
-                contract (MOU) */}
-            <Card className="p-2.5">
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
-              <div className="grid gap-x-3 gap-y-2.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+                contract (MOU). Compact spacing (user request: remove
+                the space gapping in the classic layout) — tight grid
+                gaps and card padding, no extra row margins */}
+            <Card className="p-2">
+              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
+              <div className="grid gap-x-2.5 gap-y-1.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
                 {fyField}
                 {storeField}
                 {purchaseAdField}
@@ -2292,7 +2294,7 @@ export function PurchaseSheetView() {
                 {billAdField}
                 {billBsField}
               </div>
-              <div className="mt-2.5 grid gap-x-3 gap-y-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mt-1.5 grid gap-x-2.5 gap-y-1.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
                 {vendorField}
                 {invoiceField}
                 {payModeField}
