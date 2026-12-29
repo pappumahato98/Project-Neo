@@ -14,16 +14,14 @@
  *      – 'sidebar' (default, the wireframe layout): the logo box +
  *        "Inventory" title + the pill-shaped "← Back to purchase sheet"
  *        button live in the TOP GLOBAL HEADER (not in the page body), a
- *        narrow (~250px) sticky LEFT column that is TABBED —
- *        "Vendor" (fiscal year · store · purchase date AD & BS ·
- *        billing date AD & BS — defaults to the purchase date · vendor
- *        → invoice → payment mode, stacked vertically) and
- *        "Contract (MOU)" (the contract logic's own tab page: pick a
- *        contract to apply its fixed rates, create with the yellow
- *        "+", edit / hold / suspend / resume per row, red cross to
- *        deselect) — while the Purchase Items / Items Description /
- *        Attachment + Note / Billing Summary / save actions fill the
- *        RIGHT column;
+ *        narrow (~250px) sticky LEFT column (fiscal year · store ·
+ *        purchase date AD & BS · billing date AD & BS — defaults to
+ *        the purchase date · vendor → invoice → payment mode ·
+ *        contract (MOU), stacked vertically — the contract field sits
+ *        in its previous position below the vendor, with its own
+ *        add / edit / hold / suspend menu) while the Purchase Items /
+ *        Items Description / Attachment + Note / Billing Summary /
+ *        save actions fill the RIGHT column;
  *      – 'classic': the previous stacked rows — Vendor Details card (6-box
  *        first row + 4-box second row), then Purchase Items, Items
  *        Description, Attachment + Note / Billing Summary, save actions.
@@ -81,7 +79,6 @@ import {
 import {
   Popover, PopoverContent, PopoverTrigger,
 } from '@/components/ui/popover'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
@@ -93,7 +90,7 @@ import {
   Search, Plus, X, MoreHorizontal, Eye, Printer, Trash2, ArrowLeft, ReceiptText,
   ShoppingCart, CalendarDays, Wallet, FileWarning, MinusCircle, PackagePlus, CheckCircle2,
   PauseCircle, FolderOpen, Paperclip, FileSignature, Save, FilePlus2, Pencil, Upload, Ban, PlayCircle,
-  Building2, Info,
+  Info,
 } from 'lucide-react'
 import { EmptyState, ErrorState, LoadingState, NoResultsState, FieldError } from '@/components/shared/states'
 import {
@@ -102,7 +99,7 @@ import {
 } from './inventory-table'
 import { SearchableSelect } from '@/components/shared/searchable-select'
 import { AdDateField, BsDateField } from '@/components/shared/miti-date-picker'
-import { ContractFormDialog, ContractStatusDialog, CONTRACT_STATUS_BADGE, type ContractStatusAction } from './contract-dialogs'
+import { ContractFormDialog, ContractStatusDialog, type ContractStatusAction } from './contract-dialogs'
 import { printHtml } from '@/lib/print'
 import {
   buildPurchaseBillNormalHtml, buildPurchaseBillDetailedHtml, buildPurchaseBillViewHtml, amountInWords,
@@ -631,8 +628,6 @@ export function PurchaseSheetView() {
   // quick-create store dialog (the yellow "+" next to the Store field)
   const [storeOpen, setStoreOpen] = useState(false)
   const [newStore, setNewStore] = useState(EMPTY_NEW_STORE)
-  // which tab the narrow left "Vendor Details" column shows
-  const [vendorTab, setVendorTab] = useState<'vendor' | 'mou'>('vendor')
   const [holdsOpen, setHoldsOpen] = useState(false)
   const [holds, setHolds] = useState<PurchaseHold[]>([])
   const [dragOver, setDragOver] = useState(false)
@@ -1743,141 +1738,6 @@ export function PurchaseSheetView() {
       </div>
     )
 
-    /* ── Contract (MOU) TAB — the contract logic that used to live in
-       the Bill-Details dropdown now has its own tab page in the
-       Vendor Details column: click a contract to apply its fixed
-       rates, create one with the yellow "+" circle, edit / hold /
-       suspend / resume from each row's menu, and remove the selection
-       with the red cross (user request — replaces the field). ── */
-    const vendorName = vendors.find((v) => v.id === form.vendorId)?.name ?? ''
-    // plain filter (NOT a hook — this block runs conditionally)
-    const vendorContracts = (contractsData?.contracts ?? []).filter((c) => c.vendorId === form.vendorId)
-    const mouTab = (
-      <div className="space-y-2">
-        {!form.vendorId ? (
-          <p className="rounded-md bg-muted/40 px-3 py-8 text-center text-xs text-muted-foreground">
-            Select a vendor first — their contracts (MOU) appear here.
-          </p>
-        ) : (
-          <>
-            <div className="flex items-center justify-between gap-1.5">
-              <p className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-wide text-muted-foreground" title={vendorName}>
-                {vendorName}
-              </p>
-              {/* yellow circle "+ Add" — new contract for this vendor */}
-              <button
-                type="button"
-                onClick={() => { setContractEditing(null); setContractFormOpen(true) }}
-                aria-label="Add new contract"
-                title="Add — create a new contract for this vendor"
-                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-amber-400/40 dark:bg-amber-500 dark:text-amber-950"
-              >
-                <Plus className="size-3.5" strokeWidth={2.5} />
-              </button>
-            </div>
-            {vendorContracts.length === 0 ? (
-              <p className="rounded-md bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
-                No contracts yet — create one with the yellow + button
-              </p>
-            ) : (
-              <ul className="space-y-1.5">
-                {vendorContracts.map((c) => {
-                  const isSel = c.id === form.contractId
-                  return (
-                    <li
-                      key={c.id}
-                      className={cn(
-                        'rounded-lg border p-2 transition-colors',
-                        isSel
-                          ? 'border-cyan-400 bg-cyan-50/60 dark:border-cyan-800 dark:bg-cyan-950/40'
-                          : 'border-border hover:bg-muted/40',
-                      )}
-                    >
-                      <div className="flex items-start gap-1">
-                        <button
-                          type="button"
-                          className="min-w-0 flex-1 text-left"
-                          onClick={() => onContractChange(isSel ? '' : c.id)}
-                          title={isSel ? 'Tap again to remove this contract (manual rates)' : 'Apply this contract\u2019s fixed rates'}
-                          aria-pressed={isSel}
-                        >
-                          <p className="truncate text-xs font-medium">{c.title}</p>
-                          <p className="mt-0.5 text-[10px] text-muted-foreground">
-                            {c.startDate?.slice(0, 10) ?? '—'} → {c.endDate?.slice(0, 10) ?? '—'} · {c.lines.length} rate{c.lines.length !== 1 ? 's' : ''}
-                          </p>
-                          {c.status !== 'active' && c.statusReason && (
-                            <p className="mt-0.5 truncate text-[10px] italic text-muted-foreground" title={`"${c.statusReason}"`}>
-                              {c.status}: &ldquo;{c.statusReason}&rdquo;
-                            </p>
-                          )}
-                        </button>
-                        <Badge variant="outline" className={cn('shrink-0 px-1.5 text-[9px] capitalize', CONTRACT_STATUS_BADGE[c.status] ?? '')}>
-                          {c.status}
-                        </Badge>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <button
-                              type="button" aria-label={`Contract menu for ${c.title}`}
-                              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
-                            >
-                              <MoreHorizontal className="size-3.5" />
-                            </button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-44">
-                            <DropdownMenuItem className="gap-2 text-xs" onClick={() => { setContractEditing(c); setContractFormOpen(true) }}>
-                              <Pencil className="size-3.5" /> Edit…
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="gap-2 text-xs"
-                              disabled={c.status !== 'active'}
-                              onClick={() => setContractStatusAction({ contract: c, action: 'hold' })}
-                            >
-                              <PauseCircle className="size-3.5 text-amber-500" /> Hold…
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="gap-2 text-xs"
-                              disabled={c.status === 'suspended' || c.status === 'held'}
-                              onClick={() => setContractStatusAction({ contract: c, action: 'suspend' })}
-                            >
-                              <Ban className="size-3.5 text-violet-500" /> Suspend…
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="gap-2 text-xs"
-                              disabled={c.status !== 'held' && c.status !== 'suspended'}
-                              onClick={() => setContractStatusAction({ contract: c, action: 'resume' })}
-                            >
-                              <PlayCircle className="size-3.5 text-green-600" /> Resume
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-            {selectedContract && (
-              <div className="flex items-center justify-between gap-1.5 rounded-md border border-dashed border-border px-2 py-1.5">
-                <p className="min-w-0 truncate text-[10px] text-muted-foreground">
-                  Applying rates from <span className="font-medium text-foreground">{selectedContract.title}</span>
-                </p>
-                {/* red circle cross — remove the contract selection */}
-                <button
-                  type="button"
-                  onClick={() => onContractChange('')}
-                  aria-label="Remove contract selection"
-                  title="Remove — go back to manual rates"
-                  className="flex size-6 shrink-0 items-center justify-center rounded-full border border-red-200 bg-red-50 text-red-600 transition-colors hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-400 dark:hover:bg-red-900"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    )
-
     /* ── Purchase Items — full width card with the Total Amount box and
        the Department / Branch field below the table ── */
     const purchaseItemsCard = (
@@ -2448,41 +2308,31 @@ export function PurchaseSheetView() {
                 the logo box + "Inventory" title + the pill-shaped
                 "← Back to purchase sheet" button live in the TOP GLOBAL
                 HEADER (user request — relocated out of the page body),
-                a narrow (~250px) sticky LEFT column that is TABBED —
-                "Vendor" (all bill/vendor fields stacked vertically) and
-                "Contract (MOU)" (the contract logic replaced out of
-                Bill Details into its own tab page) — and the Purchase
-                Items → Items Description → Attachment + Note / Billing
-                Summary → save actions filling the RIGHT column ── */}
+                a narrow (~250px) sticky LEFT column (all bill/vendor
+                fields stacked vertically — the Contract (MOU) field
+                sits in its previous position below the vendor) — and
+                the Purchase Items → Items Description → Attachment +
+                Note / Billing Summary → save actions filling the RIGHT
+                column ── */}
             <div className="grid items-start gap-1.5 lg:grid-cols-[250px_minmax(0,1fr)]">
-              {/* LEFT — Vendor Details (narrow sticky column with two
-                  tabs: Vendor · Contract (MOU)) */}
+              {/* LEFT — Vendor Details (narrow sticky column: fiscal
+                  year · store · purchase/billing dates · vendor →
+                  invoice → payment mode → contract (MOU) below vendor) */}
               <Card className="p-2.5 lg:sticky lg:top-1.5 lg:max-h-[calc(100vh-4.5rem)] lg:overflow-y-auto">
-                <Tabs value={vendorTab} onValueChange={(v) => setVendorTab(v === 'mou' ? 'mou' : 'vendor')}>
-                  <TabsList className="grid h-7 w-full grid-cols-2 p-0.5">
-                    <TabsTrigger value="vendor" className="gap-1 text-[10px]">
-                      <Building2 className="size-3" /> Vendor
-                    </TabsTrigger>
-                    <TabsTrigger value="mou" className="gap-1 text-[10px]">
-                      <FileSignature className="size-3" /> Contract (MOU)
-                    </TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="vendor" className="mt-2 space-y-2">
-                    {fyField}
-                    {storeField}
-                    {purchaseAdField}
-                    {purchaseBsField}
-                    {billAdField}
-                    {billBsField}
-                    <div className="border-t border-border" aria-hidden />
-                    {vendorField}
-                    {invoiceField}
-                    {payModeField}
-                  </TabsContent>
-                  <TabsContent value="mou" className="mt-2">
-                    {mouTab}
-                  </TabsContent>
-                </Tabs>
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
+                <div className="space-y-2">
+                  {fyField}
+                  {storeField}
+                  {purchaseAdField}
+                  {purchaseBsField}
+                  {billAdField}
+                  {billBsField}
+                  <div className="border-t border-border" aria-hidden />
+                  {vendorField}
+                  {invoiceField}
+                  {payModeField}
+                  {contractField}
+                </div>
               </Card>
 
               {/* RIGHT — purchase content column */}
