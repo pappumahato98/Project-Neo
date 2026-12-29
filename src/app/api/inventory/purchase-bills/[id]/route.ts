@@ -20,6 +20,10 @@ interface BillLineInput {
   vatEnabled?: boolean
   discountType?: 'amount' | 'percent'
   discountValue?: number
+  // per-line unit override (defaults to the item's unit) and the
+  // vendor scheme / promotional deal flag from the purchase form
+  unit?: string
+  scheme?: boolean
 }
 
 interface AttachmentInput {
@@ -122,6 +126,7 @@ async function GETHandler(
           vatEnabled: l.vatEnabled,
           discountType: l.discountType,
           discountValue: l.discountValue,
+          scheme: !!l.scheme,
         })),
         ...(vendor ? { vendor } : {}),
       },
@@ -267,6 +272,9 @@ async function PUTHandler(
         discountValue: dVal,
         net: round2(gross - lineDiscount),
         vatEnabled: !!l.vatEnabled,
+        // scheme flag + unit override (falls back to the item's unit)
+        scheme: !!l.scheme,
+        unitOverride: l.unit?.trim() || '',
       }
     })
 
@@ -408,12 +416,13 @@ async function PUTHandler(
               inventoryItemId: l.item.id,
               itemName: l.item.name,
               quantity: l.qty,
-              unit: l.item.unit,
+              unit: l.unitOverride || l.item.unit,
               unitCost: l.cost,
               amount: l.net,
               vatEnabled: l.vatEnabled,
               discountType: l.discountType,
               discountValue: l.discountValue,
+              scheme: l.scheme,
             })),
           },
         },

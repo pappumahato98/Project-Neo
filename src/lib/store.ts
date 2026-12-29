@@ -120,6 +120,10 @@ export interface Property {
   name: string
   code: string
   city: string
+  // present on the API's property objects (used by the purchase bill
+  // print header) but not guaranteed by every caller — optional here
+  address?: string | null
+  phone?: string | null
   starRating?: number
   active?: boolean
 }

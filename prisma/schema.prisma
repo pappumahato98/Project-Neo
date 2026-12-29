@@ -3103,6 +3103,8 @@ model PurchaseBillLine {
   vatEnabled      Boolean      @default(false) // VAT 13% applies to this line
   discountType    String       @default("amount") // amount | percent
   discountValue   Float       @default(0) // as entered (Rs. or %)
+  // Vendor scheme / promotional deal flag (purchase form "Scheme" Yes/No)
+  scheme          Boolean      @default(false)
 
   @@index([billId])
   @@index([inventoryItemId])

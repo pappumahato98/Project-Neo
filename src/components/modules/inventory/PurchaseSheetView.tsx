@@ -3,48 +3,46 @@
 /*
  * Purchase Sheet — direct vendor purchase bills (no PO needed).
  *
- *  • List of previous purchase bill entries with a per-row action menu
- *    (View — full bill summary page in a new tab / Edit / Print / View
- *    Attachment / Delete). Rows do NOT open on click — everything goes
- *    through the action menu.
- *  • "Add New Purchase" — a full-form page (module tabs hide while open),
- *    POS-terminal style. Field order mirrors the paper bill. TWO
- *    arrangements are selectable (Inventory Settings → Purchase Form
- *    Layout — strictly admin only):
+ *  • List of previous purchase bill entries as a PURCHASE REGISTER
+ *    table: Store · Purchase Date (BS on top, AD below) · Supplier
+ *    Name · Bill No (vendor invoice) · Purchase Code (system number)
+ *    · Sub Total · Discount · Non-Vatable · Vatable · VAT Amount ·
+ *    Grand Total · # (per-row three-dots action menu — View / Edit /
+ *    Print / View Attachment / Delete). The toolkit above the table
+ *    (search, vendor/payment filters, date range, CSV export) is
+ *    retained. Rows do NOT open on click — everything goes through
+ *    the action menu.
+ *  • "Add New Purchase" — a full-form page (module tabs hide while
+ *    open), POS-terminal style. TWO arrangements are selectable
+ *    (Inventory Settings → Purchase Form Layout — strictly admin
+ *    only):
  *      – 'sidebar' (default, the wireframe layout): the logo box +
- *        "Inventory" title + the pill-shaped "← Back to purchase sheet"
- *        button live in the TOP GLOBAL HEADER (not in the page body), a
- *        narrow (~250px) sticky LEFT column (fiscal year · store ·
- *        purchase date AD & BS · billing date AD & BS — defaults to
- *        the purchase date · vendor → invoice → payment mode ·
- *        contract (MOU), stacked vertically — the contract field sits
- *        in its previous position below the vendor, with its own
- *        add / edit / hold / suspend menu) while the Purchase Items /
- *        Items Description / Attachment + Note / Billing Summary /
- *        save actions fill the RIGHT column;
+ *        "Inventory" title + the pill-shaped "← Back to purchase
+ *        sheet" button live in the TOP GLOBAL HEADER (not in the
+ *        page body), a narrow (~250px) sticky LEFT column (fiscal
+ *        year · store · purchase date AD & BS · billing date AD &
+ *        BS — defaults to the purchase date · vendor → invoice →
+ *        payment mode · contract (MOU), stacked vertically — the
+ *        contract field sits in its previous position below the
+ *        vendor, with its own add / edit / hold / suspend menu);
  *      – 'classic': the previous stacked rows — Vendor Details card (6-box
- *        first row + 4-box second row), then Purchase Items, Items
- *        Description, Attachment + Note / Billing Summary, save actions.
- *      Both layouts: the Store and Vendor fields carry the yellow-circle
- *      "+ Add" (quick-create store / vendor) and the Vendor field the
- *      red-circle cross (remove the selected vendor).
- *      Common rows (both layouts):
- *      – "Purchase Items": sn, item (type to
- *        search), qty, auto unit, unit cost — with the "i" info button
- *        that pops up the item's PREVIOUS unit costs per date, with
- *        the company/vendor and bill number — VAT 13% toggle, discount
- *        (amount or %). The field boxes are extra large (h-9) so the
- *        data is easy to read. There is NO "+ Add" button — picking
- *        an item on the last line automatically opens the next blank
- *        line (the table auto-detects that the user wants to continue
- *        entering), and Enter/Tab on a line moves to the next; empty
- *        open lines never block saving. Below the table: the Total
- *        Amount box, then the Department / Branch field (optional —
- *        when filled the purchase auto-posts a voucher).
- *      – "Items Description": every added item with VAT + the
- *        overall discount box (Rs or %).
- *      – LEFT: drag & drop attachment (≤ 1 MB) with the Note box
- *        BELOW it · RIGHT: "Billing Summary" totals + amount in words.
+ *        first row + 4-box second row), then Purchase Items, Adjustment /
+ *        Note / Billing Summary, save actions.
+ *      Both layouts share the same content column:
+ *      – "Purchase Items Description" — a paper-bill ENTRY ROW (per
+ *        the improvement sketch): Product (searchable + yellow
+ *        quick-create) · Scheme Yes/No · Quantity · Units · Rate
+ *        (with the "i" previous-unit-costs popup) · Total Amount
+ *        (auto) · Discount (Rs or %) · VAT 13% · Add / Clear.
+ *        Added lines appear in the read-only table below with the
+ *        per-line breakdown — Sn · Product · Qty · Scheme · Rate ·
+ *        Amount · Discount · Non-Vatable · Vatable · VAT Amount ·
+ *        Total — each row edited/removed through its # three-dots
+ *        menu. Below the table: Total Amount + Department / Branch
+ *        (a filled department auto-posts a voucher).
+ *      – Bottom area: Adjustment (overall discount, Rs or %) + Note
+ *        on the LEFT · Billing Summary + amount in words on the
+ *        RIGHT (the drag & drop attachment ≤ 1 MB stays on the left).
  *      – Save actions bottom right: Hold / View Hold / Save /
  *        Save + New (with shortcut keys).
  *  • Bill numbers follow the Inventory Settings rules (default
@@ -122,6 +120,7 @@ interface PurchaseBillLine {
   vatEnabled?: boolean
   discountType?: 'amount' | 'percent'
   discountValue?: number
+  scheme?: boolean
 }
 
 interface VendorSnapshot {
@@ -271,7 +270,9 @@ interface FormLine {
   inventoryItemId: string
   quantity: number
   unitCost: number
+  unit: string // per-line unit override (defaults to the item's unit)
   vatEnabled: boolean
+  scheme: boolean // vendor scheme / promotional deal (Yes/No)
   discountType: 'amount' | 'percent'
   discountValue: number
 }
@@ -316,7 +317,7 @@ interface PurchaseFormState {
 }
 
 const EMPTY_LINE: Omit<FormLine, 'key'> = {
-  inventoryItemId: '', quantity: 1, unitCost: 0, vatEnabled: false, discountType: 'amount', discountValue: 0,
+  inventoryItemId: '', quantity: 1, unitCost: 0, unit: '', vatEnabled: false, scheme: false, discountType: 'amount', discountValue: 0,
 }
 
 let LINE_SEQ = 0
@@ -324,6 +325,12 @@ let LINE_SEQ = 0
 const newLine = (): FormLine => ({
   key: `l${++LINE_SEQ}`, ...EMPTY_LINE,
 })
+
+/** The entry-row draft — the line being typed into the entry row.
+ *  Add commits it into form.lines; Clear resets it. */
+type DraftLine = Omit<FormLine, 'key'>
+
+const freshDraft = (): DraftLine => ({ ...EMPTY_LINE })
 
 function freshForm(keep?: Partial<PurchaseFormState>): PurchaseFormState {
   const today = todayISO()
@@ -342,7 +349,7 @@ function freshForm(keep?: Partial<PurchaseFormState>): PurchaseFormState {
     overallDiscountType: 'amount',
     overallDiscountValue: 0,
     notes: '',
-    lines: [newLine()],
+    lines: [],
     attachment: null,
     ...keep,
   }
@@ -621,6 +628,10 @@ export function PurchaseSheetView() {
   // ── Form state ──
   const [form, setForm] = useState<PurchaseFormState>(() => freshForm())
   const [formTouched, setFormTouched] = useState(false)
+  // Entry row (the improvement sketch): the draft line being typed +
+  // the key of the line being re-edited (null = Add appends a new line)
+  const [draft, setDraft] = useState<DraftLine>(freshDraft)
+  const [editingKey, setEditingKey] = useState<string | null>(null)
   const [newItemOpen, setNewItemOpen] = useState(false)
   const [newItem, setNewItem] = useState(EMPTY_NEW_ITEM)
   const [vendorOpen, setVendorOpen] = useState(false)
@@ -846,16 +857,21 @@ export function PurchaseSheetView() {
     })
   }, [bills, searchQuery, filterVendor, filterPayment, dateFrom, dateTo])
 
-  const sort = useTableSort('billDate', 'desc')
+  const sort = useTableSort('purchaseDate', 'desc')
   const sortedBills = useMemo(
     () => sortRows(filteredBills, sort.sortKey, sort.sortDir, (b, k) => {
       switch (k) {
-        case 'billNumber': return b.billNumber
-        case 'billDate': return new Date(b.billDate).getTime()
+        case 'store': return b.store ?? ''
+        case 'purchaseDate': return new Date(b.purchaseDate ?? b.billDate).getTime()
         case 'vendorName': return b.vendorName
-        case 'items': return b.lines?.length ?? 0
+        case 'invoiceNumber': return b.invoiceNumber ?? ''
+        case 'billNumber': return b.billNumber
+        case 'subtotal': return b.subtotal
+        case 'discountAmount': return b.discountAmount
+        case 'nonTaxableAmount': return b.nonTaxableAmount ?? 0
+        case 'taxableAmount': return b.taxableAmount ?? 0
+        case 'taxAmount': return b.taxAmount
         case 'totalAmount': return b.totalAmount
-        case 'paymentStatus': return b.paymentStatus
         default: return (b as unknown as Record<string, unknown>)[k]
       }
     }),
@@ -907,6 +923,8 @@ export function PurchaseSheetView() {
           inventoryItemId: l.inventoryItemId,
           quantity: l.quantity,
           unitCost: l.unitCost,
+          unit: l.unit,
+          scheme: l.scheme,
           vatEnabled: l.vatEnabled,
           discountType: l.discountType,
           discountValue: l.discountValue,
@@ -938,6 +956,8 @@ export function PurchaseSheetView() {
       setEditNumber(null)
       setAttachmentTouched(false)
       setBillingEdited(false)
+      setDraft(freshDraft())
+      setEditingKey(null)
       if (action === 'new') {
         // stay on the form, ready for the next bill (vendor / store kept)
         setForm(freshForm({ vendorId: form.vendorId, store: form.store, department: form.department }))
@@ -993,16 +1013,15 @@ export function PurchaseSheetView() {
     onSuccess: ({ item }) => {
       void queryClient.invalidateQueries({ queryKey: ['inventory', pid] })
       toast.success(`Item "${item.name}" created`)
-      // auto-select the fresh item on the current line + auto-open the
-      // next blank line (same no-"+"-button flow as onItemChange)
-      setForm((f) => {
-        const lines = f.lines.map((l, i) =>
-          i === f.lines.length - 1
-            ? { ...l, inventoryItemId: item.id, quantity: 1, unitCost: item.unitCost || Number(newItem.unitCost) || 0 }
-            : l)
-        if (f.lines.length > 0) lines.push(newLine())
-        return { ...f, lines }
-      })
+      // load the fresh item straight into the ENTRY ROW (the entry
+      // row + Add pattern replaces the old auto-appended blank line)
+      setDraft((d) => ({
+        ...d,
+        inventoryItemId: item.id,
+        quantity: 1,
+        unitCost: item.unitCost || Number(newItem.unitCost) || 0,
+        unit: item.unit || '',
+      }))
       setNewItem(EMPTY_NEW_ITEM)
       setNewItemOpen(false)
     },
@@ -1053,31 +1072,67 @@ export function PurchaseSheetView() {
     onError: (err: Error) => toast.error(err.message || 'Failed to create store'),
   })
 
-  // ── Form: line helpers ──
-  const updateLine = (idx: number, patch: Partial<FormLine>) =>
-    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }))
-
-  const addLine = () =>
-    setForm((f) => ({ ...f, lines: [...f.lines, newLine()] }))
-
+  // ── Form: line helpers (entry row + committed lines) ──
   const removeLine = (idx: number) =>
-    setForm((f) => ({ ...f, lines: f.lines.length > 1 ? f.lines.filter((_, i) => i !== idx) : f.lines }))
+    setForm((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== idx) }))
 
-  const onItemChange = (idx: number, itemId: string) => {
+  /** Pick an item in the ENTRY ROW — prefills unit + rate (the MOU
+   *  contract rate wins over the item's default cost). */
+  const onDraftItemChange = (itemId: string) => {
     const item = itemById.get(itemId)
-    let unitCost = item?.unitCost ?? 0
     // Contract (MOU): the fixed rate wins over the default unit cost
     const mouRate = contractRates.get(itemId)
-    if (mouRate != null) unitCost = mouRate
-    // No "+ Add" button anywhere (user request): the moment an item is
-    // picked on the LAST line, the table itself opens the next blank
-    // line — the user just keeps typing/entering and the row is already
-    // there when the cursor moves on from the items field.
-    setForm((f) => {
-      const lines = f.lines.map((l, i) => (i === idx ? { ...l, inventoryItemId: itemId, unitCost } : l))
-      if (itemId && idx === f.lines.length - 1) lines.push(newLine())
-      return { ...f, lines }
+    setDraft((d) => ({
+      ...d,
+      inventoryItemId: itemId,
+      unitCost: mouRate ?? item?.unitCost ?? 0,
+      unit: item?.unit ?? d.unit,
+    }))
+  }
+
+  /** Add (or Update) the entry row → the committed items table. */
+  const addDraftLine = () => {
+    if (!draft.inventoryItemId) {
+      toast.error('Pick a product first — type to search')
+      return
+    }
+    if (!(Number(draft.quantity) > 0)) {
+      toast.error('Enter a quantity greater than 0')
+      return
+    }
+    if (editingKey) {
+      setForm((f) => ({ ...f, lines: f.lines.map((l) => (l.key === editingKey ? { ...l, ...draft } : l)) }))
+      toast.success('Line updated')
+    } else {
+      setForm((f) => ({ ...f, lines: [...f.lines, { key: `l${++LINE_SEQ}`, ...draft }] }))
+      setFormTouched(true)
+    }
+    setDraft(freshDraft())
+    setEditingKey(null)
+  }
+
+  /** Clear the entry row (also cancels an in-progress edit). */
+  const clearDraft = () => {
+    setDraft(freshDraft())
+    setEditingKey(null)
+  }
+
+  /** # menu → Edit: load a committed line back into the entry row. */
+  const editLine = (idx: number) => {
+    const line = form.lines[idx]
+    if (!line) return
+    setDraft({
+      inventoryItemId: line.inventoryItemId,
+      quantity: line.quantity,
+      unitCost: line.unitCost,
+      unit: line.unit,
+      vatEnabled: line.vatEnabled,
+      scheme: line.scheme,
+      discountType: line.discountType,
+      discountValue: line.discountValue,
     })
+    setEditingKey(line.key)
+    document.getElementById('purchase-entry-row')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
   const onVendorChange = (vendorId: string) =>
@@ -1186,6 +1241,8 @@ export function PurchaseSheetView() {
     setEditNumber(null)
     setAttachmentTouched(false)
     setBillingEdited(false)
+    setDraft(freshDraft())
+    setEditingKey(null)
     defaultStoreApplied.current = false // allow the default store to apply
     setMode('form')
   }
@@ -1215,11 +1272,13 @@ export function PurchaseSheetView() {
               inventoryItemId: l.inventoryItemId ?? '',
               quantity: l.quantity,
               unitCost: l.unitCost,
-              vatEnabled: l.vatEnabled,
+              unit: l.unit ?? '',
+              vatEnabled: !!l.vatEnabled,
+              scheme: !!l.scheme,
               discountType: l.discountType === 'percent' ? 'percent' : 'amount',
               discountValue: l.discountValue ?? 0,
             }))
-          : [newLine()],
+          : [],
         attachment: bill.attachment?.data
           ? {
               name: bill.attachment.name,
@@ -1233,6 +1292,8 @@ export function PurchaseSheetView() {
       setEditNumber(bill.billNumber)
       setAttachmentTouched(false)
       setFormTouched(false)
+      setDraft(freshDraft())
+      setEditingKey(null)
       setBillingEdited(true) // an existing bill's dates are explicit
       setMode('form')
     } catch (err) {
@@ -1282,6 +1343,8 @@ export function PurchaseSheetView() {
     setForm(freshForm())
     setFormTouched(false)
     setBillingEdited(false)
+    setDraft(freshDraft())
+    setEditingKey(null)
     toast.success('Purchase held — resume it any time from "View Hold"')
   }, [form, holds, vendors, editId])
 
@@ -1289,6 +1352,8 @@ export function PurchaseSheetView() {
     // merge over a fresh form so older holds (missing newer fields) work
     setForm({ ...freshForm(), ...hold.form })
     setFormTouched(false)
+    setDraft(freshDraft())
+    setEditingKey(null)
     setBillingEdited(true) // resumed dates are explicit
     setMode('form')
     setHoldsOpen(false)
@@ -1313,48 +1378,6 @@ export function PurchaseSheetView() {
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [mode, newItemOpen, vendorOpen, holdsOpen, holdPurchase, submitPurchase])
-
-  // ── Form: keyboard line navigation (Enter / Tab → next field / new line) ──
-  const focusLineField = (idx: number, field: 'qty' | 'cost' | 'discount') => {
-    // the same data-lf exists in the desktop table and the mobile cards —
-    // focus whichever one is actually visible
-    const els = document.querySelectorAll<HTMLInputElement>(`[data-lf="${idx}:${field}"]`)
-    for (const el of els) {
-      if (el.offsetParent !== null) {
-        el.focus()
-        el.select()
-        return
-      }
-    }
-    els[0]?.focus()
-    els[0]?.select()
-  }
-
-  const advanceLine = (idx: number, field: 'qty' | 'cost' | 'discount') => {
-    if (field === 'qty') return focusLineField(idx, 'cost')
-    if (field === 'cost') return focusLineField(idx, 'discount')
-    // from the discount field → open the next line for adding
-    const line = form.lines[idx]
-    if (!line?.inventoryItemId) return
-    if (idx === form.lines.length - 1) {
-      // the auto-added trailing blank line usually already exists; only
-      // append when this really is the last row (safety net)
-      addLine()
-      setTimeout(() => focusLineField(form.lines.length, 'qty'), 30)
-    } else {
-      focusLineField(idx + 1, 'qty')
-    }
-  }
-
-  const onLineKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, idx: number, field: 'qty' | 'cost' | 'discount') => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      advanceLine(idx, field)
-    } else if (e.key === 'Tab' && !e.shiftKey && field === 'discount') {
-      e.preventDefault()
-      advanceLine(idx, field)
-    }
-  }
 
   // ── Form: attachment (≤ 1 MB, click or drag & drop) ──
   const onAttachmentSelected = (file: File | null) => {
@@ -1738,240 +1761,319 @@ export function PurchaseSheetView() {
       </div>
     )
 
-    /* ── Purchase Items — full width card with the Total Amount box and
-       the Department / Branch field below the table ── */
+    /* ── Purchase Items Description (the improvement sketch) —
+       1) an ENTRY ROW at the top: Product (searchable + yellow
+          quick-create) · Scheme Yes/No · Quantity · Units · Rate (with
+          the "i" previous-costs popup) · Total Amount (auto) ·
+          Discount (Rs/%) · VAT 13% · Add / Clear buttons;
+       2) the committed lines in a read-only table with the per-line
+          breakdown: Sn · Product · Qty · Scheme · Rate · Amount ·
+          Discount · Non-Vatable · Vatable · VAT Amount · Total —
+          each line edited / removed through its # three-dots menu;
+       3) the Total Amount box + Department / Branch field below. ── */
+
+    // Entry-row draft math (mirrors the committed-line math)
+    const draftItem = itemById.get(draft.inventoryItemId)
+    const draftGross = (Number(draft.quantity) || 0) * (Number(draft.unitCost) || 0)
+    const draftDiscount = Math.min(draftGross, draft.discountType === 'percent'
+      ? (draftGross * (Number(draft.discountValue) || 0)) / 100
+      : Number(draft.discountValue) || 0)
+    const draftNet = draftGross - draftDiscount
+    const draftMouRate = contractRates.get(draft.inventoryItemId)
+    const isDraftMouRate = draftMouRate != null && draft.unitCost === draftMouRate
+
     const purchaseItemsCard = (
         <Card className="p-2.5">
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Items</h3>
-            <Badge variant="secondary" className="text-[11px]">{form.lines.length} line{form.lines.length !== 1 ? 's' : ''}</Badge>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Items Description</h3>
+            <Badge variant="secondary" className="text-[11px]">{form.lines.length} item{form.lines.length !== 1 ? 's' : ''}</Badge>
           </div>
 
-          {/* Desktop table — larger field boxes (user request) so the
-              entered data is easier to see while typing */}
-          <div className="hidden sm:block">
-            <div className="max-h-[46vh] overflow-auto rounded-lg border border-border">
-              <Table className="table-fixed">
-                <TableHeader className="sticky top-0 z-10 bg-background">
+          {/* ── ENTRY ROW — fill and press Add; the line drops into the
+              table below. The same row edits an existing line (loaded
+              from the table's # menu). ── */}
+          <div id="purchase-entry-row" className="rounded-lg border border-border bg-muted/20 p-2">
+            <div className="flex flex-wrap items-end gap-x-2 gap-y-1.5">
+              {/* Product — searchable, + quick-create on the label row */}
+              <div className="min-w-[200px] flex-[2_2_0%] space-y-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <Label className="text-[10px] font-medium text-muted-foreground">Product</Label>
+                  <button
+                    type="button"
+                    onClick={() => setNewItemOpen(true)}
+                    aria-label="Add new item"
+                    title="Add — create a new inventory item"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-full bg-amber-400 text-amber-950 shadow-sm transition-colors hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-amber-400/40 dark:bg-amber-500 dark:text-amber-950"
+                  >
+                    <Plus className="size-3" strokeWidth={2.5} />
+                  </button>
+                </div>
+                <SearchableSelect
+                  options={itemOptions}
+                  value={draft.inventoryItemId}
+                  onValueChange={onDraftItemChange}
+                  placeholder="Type to find an item…"
+                  searchPlaceholder="Search item by name / category…"
+                  emptyText="No item matches"
+                  triggerClassName="h-9"
+                  footerLabel="+  Create new item…"
+                  onFooterSelect={() => setNewItemOpen(true)}
+                  aria-label="Product for the new line"
+                />
+                {draftItem && (
+                  <p className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                    <span>in stock: {draftItem.currentStock} {draftItem.unit}</span>
+                    {isDraftMouRate && (
+                      <Badge variant="outline" className="gap-0.5 border-cyan-300 bg-cyan-50 px-1 py-0 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+                        <FileSignature className="size-2.5" /> MOU rate
+                      </Badge>
+                    )}
+                  </p>
+                )}
+              </div>
+
+              {/* Scheme — vendor promotional deal (Yes / No) */}
+              <div className="w-[92px] shrink-0 space-y-1">
+                <Label className="text-[10px] font-medium text-muted-foreground">Scheme</Label>
+                <Select
+                  value={draft.scheme ? 'yes' : 'no'}
+                  onValueChange={(v) => setDraft((d) => ({ ...d, scheme: v === 'yes' }))}
+                >
+                  <SelectTrigger size="sm" className="h-9 text-xs" aria-label="Vendor scheme for this line">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="no" className="text-xs">No</SelectItem>
+                    <SelectItem value="yes" className="text-xs">Yes</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Quantity */}
+              <div className="w-[86px] shrink-0 space-y-1">
+                <Label className="text-[10px] font-medium text-muted-foreground">Quantity</Label>
+                <Input
+                  type="number" min={0} step={0.01}
+                  className="h-9 px-2 text-[13px]"
+                  value={draft.quantity || ''}
+                  onChange={(e) => setDraft((d) => ({ ...d, quantity: Number(e.target.value) }))}
+                  onKeyDown={(e) => e.key === 'Enter' && addDraftLine()}
+                  aria-label="Quantity for the new line"
+                />
+              </div>
+
+              {/* Units — defaults to the item's unit, editable */}
+              <div className="w-[84px] shrink-0 space-y-1">
+                <Label className="text-[10px] font-medium text-muted-foreground">Units</Label>
+                <Input
+                  list="purchase-entry-units"
+                  className="h-9 px-2 text-[13px]"
+                  value={draft.unit}
+                  placeholder={draftItem?.unit ?? 'pcs'}
+                  onChange={(e) => setDraft((d) => ({ ...d, unit: e.target.value }))}
+                  aria-label="Unit for the new line"
+                />
+                <datalist id="purchase-entry-units">
+                  {['pcs', 'kg', 'ltr', 'mtr', 'box', 'pack', 'set', 'bag', 'crate', 'dozen', 'roll'].map((u) => (
+                    <option key={u} value={u} />
+                  ))}
+                </datalist>
+              </div>
+
+              {/* Rate — with the "i" previous-unit-costs popup */}
+              <div className="w-[112px] shrink-0 space-y-1">
+                <Label className="text-[10px] font-medium text-muted-foreground">Rate (Rs)</Label>
+                <div className="flex items-center gap-0.5">
+                  <Input
+                    type="number" min={0} step={0.01}
+                    className="h-9 min-w-0 flex-1 px-2 text-[13px]"
+                    value={draft.unitCost || ''}
+                    onChange={(e) => setDraft((d) => ({ ...d, unitCost: Number(e.target.value) }))}
+                    onKeyDown={(e) => e.key === 'Enter' && addDraftLine()}
+                    aria-label="Unit rate for the new line"
+                  />
+                  <UnitCostInfoButton item={draftItem} history={unitCostHistory.get(draft.inventoryItemId) ?? []} />
+                </div>
+              </div>
+
+              {/* Total Amount — auto (qty × rate − line discount) */}
+              <div className="w-[116px] shrink-0 space-y-1">
+                <Label className="text-[10px] font-medium text-muted-foreground">Total Amount</Label>
+                <div
+                  className="flex h-9 items-center justify-end rounded-md border border-input bg-muted/50 px-2 text-[13px] font-semibold"
+                  title={draftDiscount > 0
+                    ? `${formatNPR(draftGross)} − ${formatNPR(draftDiscount)} discount`
+                    : undefined}
+                >
+                  {formatNPR(draftNet)}
+                </div>
+              </div>
+
+              {/* Discount — Rs / % toggle + value */}
+              <div className="w-[140px] shrink-0 space-y-1">
+                <Label className="text-[10px] font-medium text-muted-foreground">Discount</Label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Discount type for the new line"
+                    title={draft.discountType === 'amount' ? 'Discount by amount (Rs.)' : 'Discount by percent (%)'}
+                    onClick={() => setDraft((d) => ({ ...d, discountType: d.discountType === 'amount' ? 'percent' : 'amount' }))}
+                    className="h-9 w-10 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50"
+                  >
+                    {draft.discountType === 'amount' ? 'Rs' : '%'}
+                  </button>
+                  <Input
+                    type="number" min={0} step={0.01}
+                    className="h-9 w-full min-w-0 px-2 text-[13px]"
+                    value={draft.discountValue || ''}
+                    onChange={(e) => setDraft((d) => ({ ...d, discountValue: Number(e.target.value) }))}
+                    onKeyDown={(e) => e.key === 'Enter' && addDraftLine()}
+                    aria-label="Discount for the new line"
+                  />
+                </div>
+              </div>
+
+              {/* VAT 13% toggle */}
+              <div className="w-[74px] shrink-0 space-y-1">
+                <Label className="text-[10px] font-medium text-muted-foreground">VAT</Label>
+                <button
+                  type="button" role="switch" aria-checked={draft.vatEnabled}
+                  aria-label="VAT 13% for the new line"
+                  onClick={() => setDraft((d) => ({ ...d, vatEnabled: !d.vatEnabled }))}
+                  className={cn(
+                    'inline-flex h-9 w-full items-center justify-center rounded-md border text-[11px] font-semibold transition-colors',
+                    draft.vatEnabled
+                      ? 'border-cyan-400 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
+                      : 'border-input text-muted-foreground hover:bg-muted/50',
+                  )}
+                >
+                  13%
+                </button>
+              </div>
+
+              {/* Add / Clear (or Update / Cancel while editing) */}
+              <div className="flex shrink-0 items-center gap-1.5 pb-0.5">
+                <Button
+                  type="button"
+                  className="h-9 gap-1 px-2.5 text-xs"
+                  onClick={addDraftLine}
+                  title={editingKey ? 'Apply the changes to this line' : 'Add the line to the purchase (Enter)'}
+                >
+                  {editingKey ? <CheckCircle2 className="size-3.5" /> : <PackagePlus className="size-3.5" />}
+                  {editingKey ? 'Update' : 'Add'}
+                </Button>
+                <Button
+                  type="button" variant="outline"
+                  className="h-9 gap-1 px-2.5 text-xs"
+                  onClick={clearDraft}
+                  title={editingKey ? 'Cancel editing this line' : 'Clear the entry row'}
+                >
+                  <X className="size-3.5" />
+                  {editingKey ? 'Cancel' : 'Clear'}
+                </Button>
+              </div>
+            </div>
+            {editingKey && (
+              <p className="mt-1.5 flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
+                <Pencil className="size-3" />
+                Editing line {form.lines.findIndex((l) => l.key === editingKey) + 1} — press Update to save the changes, or Cancel.
+              </p>
+            )}
+          </div>
+
+          {/* ── Added items — the read-only per-line breakdown table ── */}
+          <div className="mt-2 rounded-lg border border-border">
+            <Table scrollClassName="max-h-[38vh] overflow-y-auto">
+              <TableHeader className="sticky top-0 z-10">
+                <TableRow>
+                  <TableHead className="w-[34px] px-1.5 py-2 text-center text-[10px]">Sn</TableHead>
+                  <TableHead className="px-2 py-2 text-[10px]">Product</TableHead>
+                  <TableHead className="w-[80px] px-2 py-2 text-[10px]">Qty</TableHead>
+                  <TableHead className="w-[60px] px-2 py-2 text-center text-[10px]">Scheme</TableHead>
+                  <TableHead className="w-[88px] px-2 py-2 text-right text-[10px]">Rate</TableHead>
+                  <TableHead className="w-[96px] px-2 py-2 text-right text-[10px]">Amount</TableHead>
+                  <TableHead className="w-[96px] px-2 py-2 text-right text-[10px]">Discount</TableHead>
+                  <TableHead className="w-[96px] px-2 py-2 text-right text-[10px]">Non-Vatable</TableHead>
+                  <TableHead className="w-[92px] px-2 py-2 text-right text-[10px]">Vatable</TableHead>
+                  <TableHead className="w-[88px] px-2 py-2 text-right text-[10px]">VAT Amount</TableHead>
+                  <TableHead className="w-[104px] px-2 py-2 text-right text-[10px]">Total</TableHead>
+                  <TableHead className="w-[36px] px-1 py-2 text-center text-[10px]">#</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {form.lines.length === 0 ? (
                   <TableRow>
-                    <TableHead className="w-[36px] text-xs">Sn</TableHead>
-                    <TableHead className="text-xs">Items</TableHead>
-                    <TableHead className="w-[96px] text-xs">Quantity</TableHead>
-                    <TableHead className="w-[52px] text-xs">Unit</TableHead>
-                    <TableHead className="w-[122px] text-xs">Unit Cost</TableHead>
-                    <TableHead className="w-[72px] text-center text-xs">VAT 13%</TableHead>
-                    <TableHead className="w-[124px] text-xs">Discount</TableHead>
-                    <TableHead className="w-[100px] text-right text-xs">Amount</TableHead>
-                    <TableHead className="w-[40px]" />
+                    <TableCell colSpan={12} className="py-6 text-center text-xs text-muted-foreground">
+                      No items added yet — fill the entry row above and press <span className="font-medium text-foreground">Add</span>.
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {form.lines.map((line, idx) => {
+                ) : (
+                  form.lines.map((line, idx) => {
                     const item = itemById.get(line.inventoryItemId)
                     const computed = lineComputeds[idx]
                     const mouRate = contractRates.get(line.inventoryItemId)
                     const isMouRate = mouRate != null && line.unitCost === mouRate
-                    const bad = formTouched && line.inventoryItemId && (Number(line.quantity) || 0) <= 0
+                    const net = computed?.net ?? 0
+                    const lineVat = line.vatEnabled ? Math.round(net * VAT_RATE * 100) / 100 : 0
                     return (
-                      <TableRow key={line.key} className={cn('transition-colors hover:bg-muted/40', bad && 'bg-red-50/50 dark:bg-red-950/20')}>
-                        <TableCell className="text-xs text-muted-foreground">{idx + 1}</TableCell>
-                        <TableCell>
-                          <SearchableSelect
-                            options={itemOptions}
-                            value={line.inventoryItemId}
-                            onValueChange={(v) => onItemChange(idx, v)}
-                            placeholder="Type to find an item…"
-                            searchPlaceholder="Search item by name / category…"
-                            emptyText="No item matches"
-                            triggerClassName="h-8"
-                            footerLabel="+  Create new item…"
-                            onFooterSelect={() => setNewItemOpen(true)}
-                            aria-label={`Item for line ${idx + 1}`}
-                          />
-                          {item && (
-                            <p className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                              <span>in stock: {item.currentStock} {item.unit}</span>
-                              {isMouRate && (
-                                <Badge variant="outline" className="gap-0.5 border-cyan-300 bg-cyan-50 px-1 py-0 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
-                                  <FileSignature className="size-2.5" /> MOU rate
-                                </Badge>
-                              )}
-                            </p>
+                      <TableRow key={line.key} className="transition-colors hover:bg-muted/40">
+                        <TableCell className="px-1.5 py-1.5 text-center text-[11px] text-muted-foreground">{idx + 1}</TableCell>
+                        <TableCell className="px-2 py-1.5">
+                          <p className="text-xs font-medium">{item?.name ?? '—'}</p>
+                          <p className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                            <span>in stock: {item?.currentStock ?? '—'} {item?.unit ?? ''}</span>
+                            {isMouRate && (
+                              <Badge variant="outline" className="gap-0.5 border-cyan-300 bg-cyan-50 px-1 py-0 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+                                <FileSignature className="size-2.5" /> MOU rate
+                              </Badge>
+                            )}
+                          </p>
+                        </TableCell>
+                        <TableCell className="px-2 py-1.5 text-[11px]">
+                          <span className="font-medium">{line.quantity}</span>{' '}
+                          <span className="text-[10px] text-muted-foreground">{line.unit || item?.unit || ''}</span>
+                        </TableCell>
+                        <TableCell className="px-2 py-1.5 text-center">
+                          {line.scheme ? (
+                            <Badge variant="outline" className="border-green-300 bg-green-50 px-1.5 text-[9px] font-semibold text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">Yes</Badge>
+                          ) : (
+                            <span className="text-[10px] text-muted-foreground">No</span>
                           )}
                         </TableCell>
-                        <TableCell>
-                          <Input
-                            type="number" min={0} step={0.01}
-                            className="h-9 w-full min-w-0 px-2 text-[13px]" data-lf={`${idx}:qty`}
-                            value={line.quantity || ''}
-                            onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
-                            onKeyDown={(e) => onLineKeyDown(e, idx, 'qty')}
-                          />
+                        <TableCell className="px-2 py-1.5 text-right text-[11px]">{formatNPR(line.unitCost)}</TableCell>
+                        <TableCell className="px-2 py-1.5 text-right text-[11px]">{formatNPR(computed?.gross ?? 0)}</TableCell>
+                        <TableCell className="px-2 py-1.5 text-right text-[11px]">
+                          {computed && computed.discount > 0 ? <span className="text-red-600">−{formatNPR(computed.discount)}</span> : '—'}
                         </TableCell>
-                        <TableCell className="text-xs text-muted-foreground">{item?.unit ?? '—'}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-0.5">
-                            <Input
-                              type="number" min={0} step={0.01}
-                              className="h-9 min-w-0 flex-1 px-2 text-[13px]" data-lf={`${idx}:cost`}
-                              value={line.unitCost || ''}
-                              onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
-                              onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
-                            />
-                            {/* "i" — previous unit costs per date, with the company */}
-                            <UnitCostInfoButton item={item} history={unitCostHistory.get(line.inventoryItemId) ?? []} />
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <button
-                            type="button" role="switch" aria-checked={line.vatEnabled}
-                            aria-label={`VAT 13% for line ${idx + 1}`}
-                            onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
-                            className={cn(
-                              'inline-flex h-8 items-center rounded-md border px-2 text-[11px] font-semibold transition-colors',
-                              line.vatEnabled
-                                ? 'border-cyan-400 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
-                                : 'border-input text-muted-foreground hover:bg-muted/50',
-                            )}
-                          >
-                            13%
-                          </button>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              aria-label={`Discount type for line ${idx + 1}`}
-                              title={line.discountType === 'amount' ? 'Discount by amount (Rs.)' : 'Discount by percent (%)'}
-                              onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
-                              className="h-9 w-10 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50"
-                            >
-                              {line.discountType === 'amount' ? 'Rs' : '%'}
-                            </button>
-                            <Input
-                              type="number" min={0} step={0.01}
-                              className="h-9 w-full min-w-0 px-2 text-[13px]" data-lf={`${idx}:discount`}
-                              value={line.discountValue || ''}
-                              onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
-                              onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
-                              aria-label={`Discount for line ${idx + 1}`}
-                            />
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right text-[13px] font-semibold">
-                          {formatNPR(computed?.net ?? 0)}
-                        </TableCell>
+                        <TableCell className="px-2 py-1.5 text-right text-[11px]">{line.vatEnabled ? '—' : formatNPR(net)}</TableCell>
+                        <TableCell className="px-2 py-1.5 text-right text-[11px]">{line.vatEnabled ? formatNPR(net) : '—'}</TableCell>
+                        <TableCell className="px-2 py-1.5 text-right text-[11px]">{line.vatEnabled ? formatNPR(lineVat) : '—'}</TableCell>
+                        <TableCell className="px-2 py-1.5 text-right text-xs font-semibold">{formatNPR(net + lineVat)}</TableCell>
                         <TableCell className="p-0 text-center">
-                          <Button
-                            variant="ghost" size="icon" className="size-7 text-red-500 hover:text-red-600"
-                            onClick={() => removeLine(idx)}
-                            disabled={form.lines.length <= 1}
-                            aria-label="Remove line"
-                          >
-                            <MinusCircle className="size-3.5" />
-                          </Button>
+                          {/* # — per-line action menu: Edit / Remove */}
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon" className="size-7" aria-label={`Actions for line ${idx + 1}`}>
+                                <MoreHorizontal className="size-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-40">
+                              <DropdownMenuItem className="gap-2 text-xs" onClick={() => editLine(idx)}>
+                                <Pencil className="size-3.5" /> Edit
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem className="gap-2 text-xs text-red-600 focus:text-red-600" onClick={() => removeLine(idx)}>
+                                <Trash2 className="size-3.5" /> Remove
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </TableCell>
                       </TableRow>
                     )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
-          </div>
-
-          {/* Mobile cards */}
-          <div className="space-y-2 sm:hidden">
-            {form.lines.map((line, idx) => {
-              const item = itemById.get(line.inventoryItemId)
-              const computed = lineComputeds[idx]
-              const mouRate = contractRates.get(line.inventoryItemId)
-              const isMouRate = mouRate != null && line.unitCost === mouRate
-              return (
-                <div key={line.key} className="space-y-2 rounded-lg border border-border p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold text-muted-foreground">#{idx + 1}</span>
-                    <SearchableSelect
-                      className="flex-1"
-                      options={itemOptions}
-                      value={line.inventoryItemId}
-                      onValueChange={(v) => onItemChange(idx, v)}
-                      placeholder="Type to find an item…"
-                      searchPlaceholder="Search item…"
-                      emptyText="No item matches"
-                      triggerClassName="h-8 flex-1"
-                      footerLabel="+  Create new item…"
-                      onFooterSelect={() => setNewItemOpen(true)}
-                      aria-label={`Item for line ${idx + 1}`}
-                    />
-                    <Button variant="ghost" size="icon" className="size-7 shrink-0 text-red-500" onClick={() => removeLine(idx)} disabled={form.lines.length <= 1} aria-label="Remove line">
-                      <MinusCircle className="size-3.5" />
-                    </Button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <Label className="text-[10px] text-muted-foreground">Qty{item ? ` (${item.unit})` : ''}</Label>
-                      <Input
-                        type="number" min={0} step={0.01} className="h-9 text-[13px]" data-lf={`${idx}:qty`}
-                        value={line.quantity || ''} onChange={(e) => updateLine(idx, { quantity: Number(e.target.value) })}
-                        onKeyDown={(e) => onLineKeyDown(e, idx, 'qty')}
-                      />
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <Label className="text-[10px] text-muted-foreground">Unit Cost</Label>
-                        {/* "i" — previous unit costs per date, with the company */}
-                        <UnitCostInfoButton item={item} history={unitCostHistory.get(line.inventoryItemId) ?? []} />
-                      </div>
-                      <Input
-                        type="number" min={0} step={0.01} className="h-9 text-[13px]" data-lf={`${idx}:cost`}
-                        value={line.unitCost || ''} onChange={(e) => updateLine(idx, { unitCost: Number(e.target.value) })}
-                        onKeyDown={(e) => onLineKeyDown(e, idx, 'cost')}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-end gap-2">
-                    <button
-                      type="button" role="switch" aria-checked={line.vatEnabled}
-                      aria-label={`VAT 13% for line ${idx + 1}`}
-                      onClick={() => updateLine(idx, { vatEnabled: !line.vatEnabled })}
-                      className={cn(
-                        'h-9 shrink-0 rounded-md border px-2.5 text-[11px] font-semibold transition-colors',
-                        line.vatEnabled
-                          ? 'border-cyan-400 bg-cyan-50 text-cyan-700 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
-                          : 'border-input text-muted-foreground',
-                      )}
-                    >
-                      VAT 13%
-                    </button>
-                    <div className="flex flex-1 items-center gap-1">
-                      <button
-                        type="button" aria-label="Discount type"
-                        onClick={() => updateLine(idx, { discountType: line.discountType === 'amount' ? 'percent' : 'amount' })}
-                        className="h-9 w-10 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground"
-                      >
-                        {line.discountType === 'amount' ? 'Rs' : '%'}
-                      </button>
-                      <Input
-                        type="number" min={0} step={0.01} className="h-9 text-[13px]" data-lf={`${idx}:discount`}
-                        value={line.discountValue || ''} onChange={(e) => updateLine(idx, { discountValue: Number(e.target.value) })}
-                        onKeyDown={(e) => onLineKeyDown(e, idx, 'discount')}
-                        aria-label={`Discount for line ${idx + 1}`}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    {isMouRate && (
-                      <Badge variant="outline" className="gap-1 border-cyan-300 bg-cyan-50 px-1.5 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
-                        <FileSignature className="size-2.5" /> MOU rate
-                      </Badge>
-                    )}
-                    <span className="ml-auto font-semibold">{formatNPR(computed?.net ?? 0)}</span>
-                  </div>
-                </div>
-              )
-            })}
-            {/* No "+ Add Item Line" button (user request) — picking an
-                item on the last card auto-opens the next blank one. */}
+                  })
+                )}
+              </TableBody>
+            </Table>
           </div>
 
           {formTouched && formLinesInvalid && (
@@ -1981,7 +2083,7 @@ export function PurchaseSheetView() {
           {/* Total Amount box (after all line discounts), then the
               Department / Branch field right after it — when filled the
               purchase auto-posts a voucher for this department */}
-          <div className="mt-3 space-y-2.5 border-t border-border pt-3">
+          <div className="mt-2.5 space-y-2.5 border-t border-border pt-2.5">
             <div className="flex flex-wrap items-center justify-end gap-2">
               <div className="flex items-baseline gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5">
                 <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Amount</span>
@@ -2007,63 +2109,15 @@ export function PurchaseSheetView() {
         </Card>
     )
 
-    /* ── Items Description — every added item with VAT + the overall
-       discount ── */
-    const itemsDescriptionCard = (
+    /* ── Adjustment — the overall bill discount (Rs or %), relocated
+       from the old Items Description card per the improvement sketch.
+       The full per-line breakdown now lives in the Purchase Items
+       Description table above. ── */
+    const adjustmentCard = (
         <Card className="p-2.5">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Items Description</h3>
-            <Badge variant="secondary" className="text-[11px]">{filledLines.length} item{filledLines.length !== 1 ? 's' : ''}</Badge>
-          </div>
-          {filledLines.length === 0 ? (
-            <p className="rounded-md bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
-              Items added in the Purchase Items table appear here
-            </p>
-          ) : (
-            <ul className="grid gap-x-6 gap-y-2.5 lg:grid-cols-2 lg:divide-y-0 divide-y divide-border">
-              {lineComputeds.filter((c) => c.line.inventoryItemId).map((c, i) => {
-                const item = itemById.get(c.line.inventoryItemId)
-                const vatAmt = c.line.vatEnabled ? c.net * VAT_RATE : 0
-                const mouRate = contractRates.get(c.line.inventoryItemId)
-                return (
-                  <li key={c.line.inventoryItemId + i} className="py-1 lg:py-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-medium">
-                          <span className="mr-1 text-muted-foreground">{i + 1}.</span>
-                          {item?.name ?? '—'}
-                        </p>
-                        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-                          {c.line.quantity} {item?.unit ?? ''} × {formatNPR(c.line.unitCost)}
-                          {c.discount > 0 && <span className="text-red-600">−{formatNPR(c.discount)}</span>}
-                          {c.line.vatEnabled ? (
-                            <span className="rounded-sm border border-cyan-300 bg-cyan-50 px-1 text-[9px] font-semibold text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">VAT 13%</span>
-                          ) : (
-                            <span className="text-muted-foreground">(non-taxable)</span>
-                          )}
-                          {mouRate != null && c.line.unitCost === mouRate && (
-                            <span className="inline-flex items-center gap-0.5 rounded-sm border border-cyan-300 bg-cyan-50 px-1 text-[9px] font-semibold text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
-                              <FileSignature className="size-2.5" /> MOU
-                            </span>
-                          )}
-                        </p>
-                      </div>
-                      <p className="shrink-0 text-right text-xs">
-                        <span className="font-semibold">{formatNPR(c.net)}</span>
-                        {c.line.vatEnabled && (
-                          <span className="block text-[10px] text-muted-foreground">+{formatNPR(vatAmt)} VAT</span>
-                        )}
-                      </p>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-
-          {/* Overall discount (amount or percent) */}
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-            <Label className="text-xs">Overall Discount</Label>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Adjustment</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <Label className="shrink-0 text-xs">Overall Discount</Label>
             <ToggleGroup
               type="single" value={form.overallDiscountType}
               onValueChange={(v) => v && setForm((f) => ({ ...f, overallDiscountType: v as 'amount' | 'percent' }))}
@@ -2088,16 +2142,23 @@ export function PurchaseSheetView() {
               <span className="text-[11px] text-muted-foreground">= {formatNPR(overallDiscount)}</span>
             )}
           </div>
+          <p className="mt-1.5 text-[10px] text-muted-foreground">
+            Applied to the whole bill after VAT — as an amount (Rs) or a % of the subtotal.
+          </p>
         </Card>
     )
 
-    /* ── Bottom area — LEFT: Attachment with the Note box BELOW it ·
-       RIGHT: Billing Summary (same arrangement in both layouts; the
-       sidebar layout opens the two columns one breakpoint later since
-       its content column is already narrower) ── */
+    /* ── Bottom area — LEFT: Adjustment + the attachment drop zone
+       with the Note box BELOW it · RIGHT: Billing Summary (same
+       arrangement in both layouts; the sidebar layout opens the two
+       columns one breakpoint later since its content column is
+       already narrower) ── */
     const bottomArea = (
         <div className={cn('grid gap-2', classicLayout ? 'lg:grid-cols-2' : 'xl:grid-cols-2')}>
           <div className="space-y-1.5">
+            {/* Adjustment — the overall bill discount (Rs / %) */}
+            {adjustmentCard}
+
             {/* Attachment — click or drag & drop (≤ 1 MB) */}
             <Card className="p-2.5">
               <div className="space-y-1.5">
@@ -2256,7 +2317,6 @@ export function PurchaseSheetView() {
     const mainContent = (
       <>
         {purchaseItemsCard}
-        {itemsDescriptionCard}
         {bottomArea}
         {saveRow}
       </>
@@ -2313,9 +2373,9 @@ export function PurchaseSheetView() {
                 a narrow (~250px) sticky LEFT column (all bill/vendor
                 fields stacked vertically — the Contract (MOU) field
                 sits in its previous position below the vendor) — and
-                the Purchase Items → Items Description → Attachment +
-                Note / Billing Summary → save actions filling the RIGHT
-                column ── */}
+                the Purchase Items Description (entry row + items
+                table) → Adjustment / Attachment + Note / Billing
+                Summary → save actions filling the RIGHT column ── */}
             <div className="grid items-start gap-1.5 lg:grid-cols-[250px_minmax(0,1fr)]">
               {/* LEFT — Vendor Details (narrow sticky column: fiscal
                   year · store · purchase/billing dates · vendor →
@@ -2579,19 +2639,22 @@ export function PurchaseSheetView() {
           <Badge variant="outline" className="text-[11px]">{bills.length} bill{bills.length !== 1 ? 's' : ''}</Badge>
           <ExportButton
             filename="purchase-bills"
-            headers={['Bill No', 'Date (AD)', 'Miti (BS)', 'Fiscal Year', 'Vendor', 'Invoice', 'Store', 'Department', 'Items', 'Subtotal', 'Discount', 'VAT 13%', 'Total', 'Payment', 'Mode', 'Status']}
+            headers={['Store', 'Purchase Date (BS)', 'Purchase Date (AD)', 'Supplier Name', 'Bill No', 'Purchase Code', 'Sub Total', 'Discount', 'Non-Vatable', 'Vatable', 'VAT Amount', 'Grand Total', 'Payment', 'Status']}
             rows={sortedBills.map((b) => [
-              b.billNumber,
-              new Date(b.billDate).toLocaleDateString('en-GB'),
-              b.mitiBS ?? '',
-              b.fiscalYear ?? '',
+              b.store ?? '',
+              b.purchaseMitiBS ?? b.mitiBS ?? '',
+              new Date(b.purchaseDate ?? b.billDate).toLocaleDateString('en-GB'),
               b.vendorName,
               b.invoiceNumber ?? '',
-              b.store ?? '',
-              b.department ?? '',
-              b.lines?.length ?? 0,
-              b.subtotal, b.discountAmount, b.taxAmount, b.totalAmount,
-              b.paymentStatus, b.paymentMethod ?? '', b.status,
+              b.billNumber,
+              b.subtotal,
+              b.discountAmount,
+              b.nonTaxableAmount ?? 0,
+              b.taxableAmount ?? 0,
+              b.taxAmount,
+              b.totalAmount,
+              b.paymentStatus,
+              b.status,
             ])}
           />
           <Button className="gap-1" onClick={startNewPurchase}>
@@ -2711,40 +2774,48 @@ export function PurchaseSheetView() {
         </div>
       ) : null}
 
-      {/* Bills table — actions live in the per-row menu (no row click) */}
+      {/* Bills register table — Store · Purchase Date (BS over AD) ·
+          Supplier · Bill No · Purchase Code · Sub Total · Discount ·
+          Non-Vatable · Vatable · VAT · Grand Total · # menu (no row
+          click — actions live in the per-row menu) */}
       <Card className="py-0">
         <CardContent className="p-0">
-          <Table scrollClassName="max-h-[500px] overflow-y-auto">
+          <Table className="table-fixed" scrollClassName="max-h-[500px] overflow-y-auto">
             <SortProvider value={sort}>
               <TableHeader className="sticky top-0 z-10">
                 <TableRow>
-                  <SortHeader k="billNumber">Bill No.</SortHeader>
-                  <SortHeader k="billDate">Date</SortHeader>
-                  <SortHeader k="vendorName" className="hidden md:table-cell">Vendor</SortHeader>
-                  <SortHeader k="items" align="center">Items</SortHeader>
-                  <SortHeader k="totalAmount" align="right">Total</SortHeader>
-                  <SortHeader k="paymentStatus" className="hidden sm:table-cell">Payment</SortHeader>
-                  <TableHead className="w-[60px] text-center">Actions</TableHead>
+                  <SortHeader k="store" className="hidden w-[110px] md:table-cell">Store</SortHeader>
+                  <SortHeader k="purchaseDate" className="w-[146px]">Purchase Date</SortHeader>
+                  <SortHeader k="vendorName" className="w-[170px]">Supplier Name</SortHeader>
+                  <SortHeader k="invoiceNumber" className="hidden w-[96px] lg:table-cell">Bill No</SortHeader>
+                  <SortHeader k="billNumber" className="w-[150px]">Purchase Code</SortHeader>
+                  <SortHeader k="subtotal" align="right" className="w-[110px]">Sub Total</SortHeader>
+                  <SortHeader k="discountAmount" align="right" className="hidden w-[108px] sm:table-cell">Discount</SortHeader>
+                  <SortHeader k="nonTaxableAmount" align="right" className="hidden w-[130px] xl:table-cell">Non-Vatable</SortHeader>
+                  <SortHeader k="taxableAmount" align="right" className="hidden w-[96px] xl:table-cell">Vatable</SortHeader>
+                  <SortHeader k="taxAmount" align="right" className="hidden w-[126px] lg:table-cell">VAT Amount</SortHeader>
+                  <SortHeader k="totalAmount" align="right" className="w-[130px]">Grand Total</SortHeader>
+                  <TableHead className="w-[44px] px-2 text-center">#</TableHead>
                 </TableRow>
               </TableHeader>
             </SortProvider>
             <TableBody>
               {isError ? (
                 <TableRow>
-                  <TableCell colSpan={7}>
+                  <TableCell colSpan={12}>
                     <ErrorState message={(error as Error)?.message} onRetry={() => void refetch()} retryLabel="Reload purchase bills" />
                   </TableCell>
                 </TableRow>
               ) : isLoading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="py-4">
-                    <LoadingState variant="table" rows={8} columns={6} />
+                  <TableCell colSpan={12} className="py-4">
+                    <LoadingState variant="table" rows={8} columns={11} />
                   </TableCell>
                 </TableRow>
               ) : filteredBills.length === 0 ? (
                 (searchQuery || filterVendor || filterPayment || dateFrom || dateTo) ? (
                   <TableRow>
-                    <TableCell colSpan={7}>
+                    <TableCell colSpan={12}>
                       <NoResultsState
                         query={searchQuery || undefined}
                         searchLabel="purchase bills"
@@ -2754,7 +2825,7 @@ export function PurchaseSheetView() {
                   </TableRow>
                 ) : (
                   <TableRow>
-                    <TableCell colSpan={7}>
+                    <TableCell colSpan={12}>
                       <EmptyState
                         icon={ReceiptText}
                         title="No purchase bills yet"
@@ -2769,32 +2840,55 @@ export function PurchaseSheetView() {
                   </TableRow>
                 )
               ) : (
-                pg.slice(sortedBills).map((bill) => (
+                pg.slice(sortedBills).map((bill) => {
+                  const pDate = bill.purchaseDate ?? bill.billDate
+                  const pMiti = bill.purchaseMitiBS ?? bill.mitiBS
+                  return (
                   <TableRow key={bill.id} className="transition-colors hover:bg-muted/40">
-                    <TableCell>
-                      <p className="font-medium">{bill.billNumber}</p>
-                      {bill.invoiceNumber && <p className="text-[10px] text-muted-foreground">Inv: {bill.invoiceNumber}</p>}
-                      {bill.store && <p className="text-[10px] text-muted-foreground">{bill.store}</p>}
-                      {bill.attachment && <p className="mt-0.5 flex items-center gap-0.5 text-[10px] text-muted-foreground"><Paperclip className="size-2.5" /> attached</p>}
+                    <TableCell className="hidden md:table-cell">
+                      <p className="text-xs font-medium">{bill.store || '—'}</p>
                     </TableCell>
                     <TableCell className="text-xs">
-                      <p>{new Date(bill.billDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
-                      {bill.mitiBS && <p className="text-[10px] text-muted-foreground">{bill.mitiBS} BS</p>}
+                      {/* BS miti on top, AD date below (the register style) */}
+                      {pMiti
+                        ? <p className="font-medium">{pMiti} <span className="text-[10px] text-muted-foreground">BS</span></p>
+                        : <p className="font-medium">—</p>}
+                      <p className="text-[10px] text-muted-foreground">
+                        {new Date(pDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      </p>
                     </TableCell>
-                    <TableCell className="hidden md:table-cell">
+                    <TableCell>
                       <p className="text-xs font-medium">{bill.vendorName}</p>
-                      {bill.vendor?.phone && <p className="text-[10px] text-muted-foreground">{bill.vendor.phone}</p>}
-                    </TableCell>
-                    <TableCell className="text-center text-xs">{bill.lines?.length ?? 0}</TableCell>
-                    <TableCell className="text-right text-xs font-semibold">{formatNPR(bill.totalAmount)}</TableCell>
-                    <TableCell className="hidden sm:table-cell">
-                      <Badge variant="outline" className={cn('text-[11px] capitalize', PAYMENT_BADGE[bill.paymentStatus] ?? '')}>
+                      <Badge variant="outline" className={cn('mt-0.5 px-1.5 py-0 text-[9px] capitalize', PAYMENT_BADGE[bill.paymentStatus] ?? '')}>
                         {bill.paymentStatus}
                       </Badge>
                     </TableCell>
+                    <TableCell className="hidden lg:table-cell">
+                      <p className="text-xs">{bill.invoiceNumber || '—'}</p>
+                    </TableCell>
+                    <TableCell>
+                      <p className="font-mono text-xs font-medium">{bill.billNumber}</p>
+                      {bill.attachment && (
+                        <p className="mt-0.5 flex items-center gap-0.5 text-[10px] text-muted-foreground"><Paperclip className="size-2.5" /> attached</p>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right text-[11px]">{formatNPR(bill.subtotal)}</TableCell>
+                    <TableCell className="hidden text-right text-[11px] sm:table-cell">
+                      {bill.discountAmount > 0 ? <span className="text-red-600">−{formatNPR(bill.discountAmount)}</span> : '—'}
+                    </TableCell>
+                    <TableCell className="hidden text-right text-[11px] xl:table-cell">
+                      {(bill.nonTaxableAmount ?? 0) > 0 ? formatNPR(bill.nonTaxableAmount ?? 0) : '—'}
+                    </TableCell>
+                    <TableCell className="hidden text-right text-[11px] xl:table-cell">
+                      {(bill.taxableAmount ?? 0) > 0 ? formatNPR(bill.taxableAmount ?? 0) : '—'}
+                    </TableCell>
+                    <TableCell className="hidden text-right text-[11px] lg:table-cell">
+                      {bill.taxAmount > 0 ? formatNPR(bill.taxAmount) : '—'}
+                    </TableCell>
+                    <TableCell className="text-right text-xs font-semibold">{formatNPR(bill.totalAmount)}</TableCell>
                     <TableCell>
                       <div className="flex justify-center">
-                        {/* Action menu — View (new tab) / Edit / Print / Attachment / Delete */}
+                        {/* # — Action menu: View (new tab) / Edit / Print / Attachment / Delete */}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" className="size-7" aria-label={`Actions for ${bill.billNumber}`}>
@@ -2825,7 +2919,8 @@ export function PurchaseSheetView() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))
+                  )
+                })
               )}
             </TableBody>
           </Table>
