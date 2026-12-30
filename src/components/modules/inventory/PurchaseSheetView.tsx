@@ -26,25 +26,31 @@
  *        contract field sits in its previous position below the
  *        vendor, with its own add / edit / hold / suspend menu);
  *      – 'classic': the previous stacked rows — Vendor Details card (6-box
- *        first row + 4-box second row), then Purchase Items, Adjustment /
+ *        first row + 4-box second row), then Purchase Items, Attachment /
  *        Note / Billing Summary, save actions.
  *      Both layouts share the same content column:
  *      – "Purchase Items Description" — a paper-bill ENTRY ROW (per
  *        the improvement sketch): Product (searchable + yellow
- *        quick-create) · Scheme Yes/No · Quantity · Units · Rate
- *        (with the "i" previous-unit-costs popup) · Total Amount
- *        (auto) · Discount (Rs or %) · VAT 13% · Add / Clear.
- *        Added lines appear in the read-only table below with the
- *        per-line breakdown — Sn · Product · Qty · Scheme · Rate ·
- *        Amount · Discount · Non-Vatable · Vatable · VAT Amount ·
- *        Total — each row edited/removed through its # three-dots
- *        menu. Below the table: Total Amount + Department / Branch
- *        (a filled department auto-posts a voucher).
- *      – Bottom area: Adjustment (overall discount, Rs or %) + Note
- *        on the LEFT · Billing Summary + amount in words on the
- *        RIGHT (the drag & drop attachment ≤ 1 MB stays on the left).
- *      – Save actions bottom right: Hold / View Hold / Save /
- *        Save + New (with shortcut keys).
+ *        quick-create, inline after the label) · Scheme Yes/No ·
+ *        Quantity · Units · Rate (the "i" previous-unit-costs popup
+ *        sits inline after the label, always visible) · Total Amount
+ *        (auto) · Discount (Rs or %) · VAT 13% · Department / Branch
+ *        · Add / Clear. On MOBILE the row stacks in controlled rows —
+ *        Product / Scheme-Qty-Units / Rate-Total Amount / Discount-
+ *        VAT-Department / Add-Clear. Scheme = Yes locks every field
+ *        except Quantity + Department (a free-quantity deal that adds
+ *        surplus stock — rate, discount & VAT reset to 0). Added
+ *        lines appear in the read-only table below with the per-line
+ *        breakdown — Sn · Product · Qty · Scheme · Rate · Amount ·
+ *        Discount · Non-Vatable · Vatable · VAT Amount · Total —
+ *        each row edited/removed through its # three-dots menu.
+ *        Below the table ONE footer row: Overall Discount (Rs / %)
+ *        on the left + the Total Amount box on the right.
+ *      – Bottom area: Attachment + Note on the LEFT · Billing Summary
+ *        + amount in words on the RIGHT (the drag & drop attachment
+ *        ≤ 1 MB stays on the left).
+ *      – Save actions bottom right, TWO rows: Hold / Save, then
+ *        View Hold / Save + New (with shortcut keys).
  *  • Bill numbers follow the Inventory Settings rules (default
  *    "PU-{fiscal year}-{seq}" e.g. PU-83/84-01) continuing within the
  *    fiscal year; print layout defaults also come from there.
@@ -506,26 +512,31 @@ function UnitCostInfoButton({ item, history }: {
   item: InventoryItemRef | undefined
   history: UnitCostHistoryEntry[]
 }) {
-  if (!item) return null
   const avg = history.length > 0 ? history.reduce((s, h) => s + h.unitCost, 0) / history.length : 0
   return (
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`Previous unit costs for ${item.name}`}
+          aria-label="Previous unit costs"
           title="i — previous unit costs per date, with the company"
-          className="flex size-7 shrink-0 items-center justify-center rounded-full text-cyan-600 transition-colors hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-cyan-950"
+          className="flex size-6 shrink-0 items-center justify-center rounded-full text-cyan-600 transition-colors hover:bg-cyan-50 dark:text-cyan-400 dark:hover:bg-cyan-950"
         >
           <Info className="size-3.5" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[300px] p-0">
+      <PopoverContent align="start" className="w-[300px] p-0">
         <div className="border-b border-border p-2">
           <p className="text-xs font-semibold">Previous unit costs</p>
-          <p className="truncate text-[10px] text-muted-foreground" title={item.name}>{item.name}</p>
+          <p className="truncate text-[10px] text-muted-foreground" title={item?.name}>
+            {item?.name ?? 'No product selected yet'}
+          </p>
         </div>
-        {history.length === 0 ? (
+        {!item ? (
+          <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+            Pick a product to see its previous unit costs
+          </p>
+        ) : history.length === 0 ? (
           <p className="px-3 py-6 text-center text-xs text-muted-foreground">
             No previous purchases of this item yet
           </p>
@@ -1090,6 +1101,34 @@ export function PurchaseSheetView() {
     }))
   }
 
+  /** Scheme toggle — Yes = a vendor promotional deal: the line is FREE
+   *  quantity that adds surplus stock, so every price field locks at 0
+   *  (rate, discount, VAT) and only Quantity + Department stay editable.
+   *  A blank product is inherited from the last added line (a scheme
+   *  usually applies to the item just purchased); No restores the
+   *  default / MOU rate so the row is reusable. */
+  const onDraftSchemeChange = (v: string) => {
+    const yes = v === 'yes'
+    setDraft((d) => {
+      if (!yes) {
+        const rate = contractRates.get(d.inventoryItemId) ?? itemById.get(d.inventoryItemId)?.unitCost ?? 0
+        return { ...d, scheme: false, unitCost: rate }
+      }
+      const inheritFrom = !d.inventoryItemId && form.lines.length > 0
+        ? form.lines[form.lines.length - 1]
+        : null
+      return {
+        ...d,
+        scheme: true,
+        inventoryItemId: d.inventoryItemId || inheritFrom?.inventoryItemId || '',
+        unit: d.unit || inheritFrom?.unit || '',
+        unitCost: 0,
+        discountValue: 0,
+        vatEnabled: false,
+      }
+    })
+  }
+
   /** Add (or Update) the entry row → the committed items table. */
   const addDraftLine = () => {
     if (!draft.inventoryItemId) {
@@ -1532,12 +1571,13 @@ export function PurchaseSheetView() {
       </div>
     )
 
-    // Store that received the items — the yellow "+ Add" circle sits on
-    // the LABEL row (annotation arrow: button → label), leaving the
-    // input box below the full field width
+    // Store that received the items — the yellow "+ Add" circle sits
+    // inline on the LABEL row, immediately AFTER the label text
+    // (always visible on the left), leaving the input box below the
+    // full field width
     const storeField = (
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5">
           <Label>Store</Label>
           {/* yellow circle "+ Add" — quick-create store */}
           <button
@@ -1797,16 +1837,24 @@ export function PurchaseSheetView() {
 
           {/* ── ENTRY ROW — fill and press Add; the line drops into the
               table below. The same row edits an existing line (loaded
-              from the table's # menu). Balanced like a paper bill: the
-              Product search flexes to the leftover width (the yellow ⊕
-              on its label row hugs the input), the numeric fields keep
-              fixed comfortable widths, and the Add/Clear action zone is
-              fenced off by a divider so the row never reads glued. ── */}
+              from the table's # menu). Responsive per the improvement
+              sketch: on MOBILE the fields stack in controlled rows —
+              Product on its own row, then Scheme/Qty/Units, then
+              Rate/Total Amount, then Discount/VAT/Department, then
+              Add/Clear; from lg up it is ONE balanced paper-bill row
+              (Product flexes to the leftover width, the numeric fields
+              keep fixed comfortable widths, the Add/Clear action zone
+              is fenced off by a divider). The Product ⊕ quick-create
+              and the Rate ⓘ sit inline on the LEFT after their label
+              text. Scheme = Yes locks every field except Quantity and
+              Department (a scheme item is free quantity that adds
+              surplus stock — rate, discount & VAT reset to 0). ── */}
           <div id="purchase-entry-row" className="rounded-lg border border-border bg-muted/20 p-2">
-            <div className="flex flex-wrap items-end gap-x-2.5 gap-y-1.5">
-              {/* Product — searchable, + quick-create on the label row */}
-              <div className="min-w-[210px] flex-1 basis-[210px] space-y-1">
-                <div className="flex items-center justify-between gap-1.5">
+            <div className="grid grid-cols-6 gap-x-2 gap-y-1.5 lg:flex lg:flex-wrap lg:items-end lg:gap-x-2.5">
+              {/* Product — searchable + quick-create ⊕ inline after the
+                  label text; flexes to the leftover width from lg up */}
+              <div className="col-span-6 space-y-1 lg:min-w-[180px] lg:flex-1 lg:basis-[180px]">
+                <div className="flex items-center gap-1.5">
                   <Label className="text-[10px] font-medium text-muted-foreground">Product</Label>
                   <button
                     type="button"
@@ -1828,27 +1876,23 @@ export function PurchaseSheetView() {
                   triggerClassName="h-9"
                   footerLabel="+  Create new item…"
                   onFooterSelect={() => setNewItemOpen(true)}
+                  disabled={draft.scheme && !!draft.inventoryItemId}
                   aria-label="Product for the new line"
                 />
-                {draftItem && (
+                {isDraftMouRate && (
                   <p className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                    <span>in stock: {draftItem.currentStock} {draftItem.unit}</span>
-                    {isDraftMouRate && (
-                      <Badge variant="outline" className="gap-0.5 border-cyan-300 bg-cyan-50 px-1 py-0 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
-                        <FileSignature className="size-2.5" /> MOU rate
-                      </Badge>
-                    )}
+                    <Badge variant="outline" className="gap-0.5 border-cyan-300 bg-cyan-50 px-1 py-0 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
+                      <FileSignature className="size-2.5" /> MOU rate
+                    </Badge>
                   </p>
                 )}
               </div>
 
-              {/* Scheme — vendor promotional deal (Yes / No) */}
-              <div className="w-[100px] shrink-0 space-y-1">
+              {/* Scheme — vendor promotional deal (Yes / No). Yes locks
+                  every field except Qty & Department (surplus stock) */}
+              <div className="col-span-2 space-y-1 lg:w-[90px] lg:shrink-0">
                 <Label className="text-[10px] font-medium text-muted-foreground">Scheme</Label>
-                <Select
-                  value={draft.scheme ? 'yes' : 'no'}
-                  onValueChange={(v) => setDraft((d) => ({ ...d, scheme: v === 'yes' }))}
-                >
+                <Select value={draft.scheme ? 'yes' : 'no'} onValueChange={onDraftSchemeChange}>
                   <SelectTrigger size="sm" className="h-9 text-xs" aria-label="Vendor scheme for this line">
                     <SelectValue />
                   </SelectTrigger>
@@ -1859,8 +1903,8 @@ export function PurchaseSheetView() {
                 </Select>
               </div>
 
-              {/* Quantity */}
-              <div className="w-[96px] shrink-0 space-y-1">
+              {/* Quantity — stays editable under a scheme */}
+              <div className="col-span-2 space-y-1 lg:w-[88px] lg:shrink-0">
                 <Label className="text-[10px] font-medium text-muted-foreground">Quantity</Label>
                 <Input
                   type="number" min={0} step={0.01}
@@ -1873,7 +1917,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Units — defaults to the item's unit, editable */}
-              <div className="w-[96px] shrink-0 space-y-1">
+              <div className="col-span-2 space-y-1 lg:w-[88px] lg:shrink-0">
                 <Label className="text-[10px] font-medium text-muted-foreground">Units</Label>
                 <Input
                   list="purchase-entry-units"
@@ -1881,6 +1925,7 @@ export function PurchaseSheetView() {
                   value={draft.unit}
                   placeholder={draftItem?.unit ?? 'pcs'}
                   onChange={(e) => setDraft((d) => ({ ...d, unit: e.target.value }))}
+                  disabled={draft.scheme}
                   aria-label="Unit for the new line"
                 />
                 <datalist id="purchase-entry-units">
@@ -1890,24 +1935,27 @@ export function PurchaseSheetView() {
                 </datalist>
               </div>
 
-              {/* Rate — with the "i" previous-unit-costs popup */}
-              <div className="w-[118px] shrink-0 space-y-1">
-                <Label className="text-[10px] font-medium text-muted-foreground">Rate (Rs)</Label>
-                <div className="flex items-center gap-0.5">
-                  <Input
-                    type="number" min={0} step={0.01}
-                    className="h-9 min-w-0 flex-1 px-2 text-[13px]"
-                    value={draft.unitCost || ''}
-                    onChange={(e) => setDraft((d) => ({ ...d, unitCost: Number(e.target.value) }))}
-                    onKeyDown={(e) => e.key === 'Enter' && addDraftLine()}
-                    aria-label="Unit rate for the new line"
-                  />
+              {/* Rate — the "i" previous-unit-costs popup sits inline
+                  after the label text (always visible, even before a
+                  product is picked) */}
+              <div className="col-span-3 space-y-1 lg:w-[110px] lg:shrink-0">
+                <div className="flex items-center gap-1">
+                  <Label className="text-[10px] font-medium text-muted-foreground">Rate (Rs)</Label>
                   <UnitCostInfoButton item={draftItem} history={unitCostHistory.get(draft.inventoryItemId) ?? []} />
                 </div>
+                <Input
+                  type="number" min={0} step={0.01}
+                  className="h-9 px-2 text-[13px]"
+                  value={draft.unitCost || ''}
+                  onChange={(e) => setDraft((d) => ({ ...d, unitCost: Number(e.target.value) }))}
+                  onKeyDown={(e) => e.key === 'Enter' && addDraftLine()}
+                  disabled={draft.scheme}
+                  aria-label="Unit rate for the new line"
+                />
               </div>
 
               {/* Total Amount — auto (qty × rate − line discount) */}
-              <div className="w-[130px] shrink-0 space-y-1">
+              <div className="col-span-3 space-y-1 lg:w-[124px] lg:shrink-0">
                 <Label className="text-[10px] font-medium text-muted-foreground">Total Amount</Label>
                 <div
                   className="flex h-9 items-center justify-end rounded-md border border-input bg-muted/50 px-2 text-[13px] font-semibold"
@@ -1920,7 +1968,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Discount — Rs / % toggle + value */}
-              <div className="w-[152px] shrink-0 space-y-1">
+              <div className="col-span-2 space-y-1 lg:w-[144px] lg:shrink-0">
                 <Label className="text-[10px] font-medium text-muted-foreground">Discount</Label>
                 <div className="flex items-center gap-1">
                   <button
@@ -1928,7 +1976,8 @@ export function PurchaseSheetView() {
                     aria-label="Discount type for the new line"
                     title={draft.discountType === 'amount' ? 'Discount by amount (Rs.)' : 'Discount by percent (%)'}
                     onClick={() => setDraft((d) => ({ ...d, discountType: d.discountType === 'amount' ? 'percent' : 'amount' }))}
-                    className="h-9 w-10 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50"
+                    disabled={draft.scheme}
+                    className="h-9 w-10 shrink-0 rounded-md border border-input text-[11px] font-semibold text-muted-foreground transition-colors hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {draft.discountType === 'amount' ? 'Rs' : '%'}
                   </button>
@@ -1938,20 +1987,22 @@ export function PurchaseSheetView() {
                     value={draft.discountValue || ''}
                     onChange={(e) => setDraft((d) => ({ ...d, discountValue: Number(e.target.value) }))}
                     onKeyDown={(e) => e.key === 'Enter' && addDraftLine()}
+                    disabled={draft.scheme}
                     aria-label="Discount for the new line"
                   />
                 </div>
               </div>
 
               {/* VAT 13% toggle */}
-              <div className="w-[78px] shrink-0 space-y-1">
+              <div className="col-span-2 space-y-1 lg:w-[70px] lg:shrink-0">
                 <Label className="text-[10px] font-medium text-muted-foreground">VAT</Label>
                 <button
                   type="button" role="switch" aria-checked={draft.vatEnabled}
                   aria-label="VAT 13% for the new line"
                   onClick={() => setDraft((d) => ({ ...d, vatEnabled: !d.vatEnabled }))}
+                  disabled={draft.scheme}
                   className={cn(
-                    'inline-flex h-9 w-full items-center justify-center rounded-md border text-[11px] font-semibold transition-colors',
+                    'inline-flex h-9 w-full items-center justify-center rounded-md border text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
                     draft.vatEnabled
                       ? 'border-cyan-400 bg-cyan-50 text-cyan-700 hover:bg-cyan-100 dark:border-cyan-700 dark:bg-cyan-950 dark:text-cyan-300'
                       : 'border-input text-muted-foreground hover:bg-muted/50',
@@ -1961,13 +2012,32 @@ export function PurchaseSheetView() {
                 </button>
               </div>
 
+              {/* Department / Branch — bill-level (a filled department
+                  auto-posts a voucher); relocated into the entry row
+                  and stays editable under a scheme */}
+              <div className="col-span-2 space-y-1 lg:w-[160px] lg:shrink-0">
+                <Label className="text-[10px] font-medium text-muted-foreground">Department</Label>
+                <SearchableSelect
+                  options={departmentOptions}
+                  value={form.department}
+                  onValueChange={(v) => setForm((f) => ({ ...f, department: v }))}
+                  placeholder="Depart / branch…"
+                  searchPlaceholder="Search department…"
+                  emptyText="No departments found"
+                  triggerClassName="h-9"
+                  allowClear
+                  aria-label="Department or branch for voucher posting"
+                />
+              </div>
+
               {/* Add / Clear (or Update / Cancel while editing) —
                   fenced off from the fields by a divider so the action
-                  buttons read as their own zone, not a glued-on tail */}
-              <div className="flex shrink-0 items-center gap-1.5 border-l border-border pb-0.5 pl-2.5">
+                  buttons read as their own zone, not a glued-on tail.
+                  Own full row on mobile with wide touch targets. */}
+              <div className="col-span-6 flex shrink-0 items-center gap-1.5 lg:border-l lg:border-border lg:pb-0.5 lg:pl-2.5">
                 <Button
                   type="button"
-                  className="h-9 gap-1 px-2.5 text-xs"
+                  className="h-9 flex-1 gap-1 px-2.5 text-xs lg:flex-none"
                   onClick={addDraftLine}
                   title={editingKey ? 'Apply the changes to this line' : 'Add the line to the purchase (Enter)'}
                 >
@@ -1976,7 +2046,7 @@ export function PurchaseSheetView() {
                 </Button>
                 <Button
                   type="button" variant="outline"
-                  className="h-9 gap-1 px-2.5 text-xs"
+                  className="h-9 flex-1 gap-1 px-2.5 text-xs lg:flex-none"
                   onClick={clearDraft}
                   title={editingKey ? 'Cancel editing this line' : 'Clear the entry row'}
                 >
@@ -1985,6 +2055,12 @@ export function PurchaseSheetView() {
                 </Button>
               </div>
             </div>
+            {draft.scheme && (
+              <p className="mt-1.5 flex items-center gap-1.5 rounded-md border border-cyan-200 bg-cyan-50 px-2 py-1 text-[10px] font-medium text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950/50 dark:text-cyan-300">
+                <Info className="size-3 shrink-0" />
+                Scheme item — free quantity that adds surplus stock: rate, discount &amp; VAT are locked at 0; only Quantity and Department stay editable.
+              </p>
+            )}
             {editingKey && (
               <p className="mt-1.5 flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
                 <Pencil className="size-3" />
@@ -2032,14 +2108,13 @@ export function PurchaseSheetView() {
                         <TableCell className="px-1.5 py-1.5 text-center text-[11px] text-muted-foreground">{idx + 1}</TableCell>
                         <TableCell className="px-2 py-1.5">
                           <p className="text-xs font-medium">{item?.name ?? '—'}</p>
-                          <p className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-                            <span>in stock: {item?.currentStock ?? '—'} {item?.unit ?? ''}</span>
-                            {isMouRate && (
+                          {isMouRate && (
+                            <p className="mt-0.5">
                               <Badge variant="outline" className="gap-0.5 border-cyan-300 bg-cyan-50 px-1 py-0 text-[9px] text-cyan-700 dark:border-cyan-800 dark:bg-cyan-950 dark:text-cyan-300">
                                 <FileSignature className="size-2.5" /> MOU rate
                               </Badge>
-                            )}
-                          </p>
+                            </p>
+                          )}
                         </TableCell>
                         <TableCell className="px-2 py-1.5 text-[11px]">
                           <span className="font-medium">{line.quantity}</span>{' '}
@@ -2092,25 +2167,37 @@ export function PurchaseSheetView() {
             <p className="mt-2"><FieldError>Add at least one item and a quantity greater than 0</FieldError></p>
           )}
 
-          {/* Total Amount + Department / Branch — one paper-bill footer
-              row under the table: department on the left, the running
-              total on the right. When a department is filled the
-              purchase auto-posts a voucher for it */}
+          {/* ── ONE paper-bill footer row under the table: the Overall
+              Discount field (Rs / % — relocated here from the old
+              separate Adjustment card) on the left, the running Total
+              Amount box on the right. The old Department / Branch
+              select moved up into the entry row. ── */}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-2">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              <Label className="shrink-0 text-xs">Department / Branch</Label>
-              <SearchableSelect
-                className="min-w-0 flex-1 sm:max-w-[280px]"
-                triggerClassName="h-8"
-                options={departmentOptions}
-                value={form.department}
-                onValueChange={(v) => setForm((f) => ({ ...f, department: v }))}
-                placeholder="Select department / branch…"
-                searchPlaceholder="Search department…"
-                emptyText="No departments found"
-                allowClear
-                aria-label="Department or branch for voucher posting"
+              <Label className="shrink-0 text-xs">Overall Discount</Label>
+              <ToggleGroup
+                type="single" value={form.overallDiscountType}
+                onValueChange={(v) => v && setForm((f) => ({ ...f, overallDiscountType: v as 'amount' | 'percent' }))}
+                className="gap-1 rounded-lg border border-border p-0.5"
+                aria-label="Overall discount type"
+              >
+                <ToggleGroupItem value="amount" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
+                  Rs
+                </ToggleGroupItem>
+                <ToggleGroupItem value="percent" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
+                  %
+                </ToggleGroupItem>
+              </ToggleGroup>
+              <Input
+                type="number" min={0} step={0.01}
+                className="h-8 w-24 text-xs"
+                value={form.overallDiscountValue || ''}
+                onChange={(e) => setForm((f) => ({ ...f, overallDiscountValue: Number(e.target.value) }))}
+                aria-label="Overall discount value"
               />
+              {overallDiscount > 0 && (
+                <span className="text-[11px] text-muted-foreground">= {formatNPR(overallDiscount)}</span>
+              )}
             </div>
             <div className="flex shrink-0 items-baseline gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5">
               <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Amount</span>
@@ -2120,56 +2207,14 @@ export function PurchaseSheetView() {
         </Card>
     )
 
-    /* ── Adjustment — the overall bill discount (Rs or %), relocated
-       from the old Items Description card per the improvement sketch.
-       The full per-line breakdown now lives in the Purchase Items
-       Description table above. ── */
-    const adjustmentCard = (
-        <Card className="p-2.5">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Adjustment</h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <Label className="shrink-0 text-xs">Overall Discount</Label>
-            <ToggleGroup
-              type="single" value={form.overallDiscountType}
-              onValueChange={(v) => v && setForm((f) => ({ ...f, overallDiscountType: v as 'amount' | 'percent' }))}
-              className="gap-1 rounded-lg border border-border p-0.5"
-              aria-label="Overall discount type"
-            >
-              <ToggleGroupItem value="amount" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
-                Rs
-              </ToggleGroupItem>
-              <ToggleGroupItem value="percent" className="h-6 rounded-md px-3 text-xs data-[state=on]:bg-muted">
-                %
-              </ToggleGroupItem>
-            </ToggleGroup>
-            <Input
-              type="number" min={0} step={0.01}
-              className="h-7 w-24 text-xs"
-              value={form.overallDiscountValue || ''}
-              onChange={(e) => setForm((f) => ({ ...f, overallDiscountValue: Number(e.target.value) }))}
-              aria-label="Overall discount value"
-            />
-            {overallDiscount > 0 && (
-              <span className="text-[11px] text-muted-foreground">= {formatNPR(overallDiscount)}</span>
-            )}
-          </div>
-          <p className="mt-1.5 text-[10px] text-muted-foreground">
-            Applied to the whole bill after VAT — as an amount (Rs) or a % of the subtotal.
-          </p>
-        </Card>
-    )
-
-    /* ── Bottom area — LEFT: Adjustment + the attachment drop zone
-       with the Note box BELOW it · RIGHT: Billing Summary (same
-       arrangement in both layouts; the sidebar layout opens the two
-       columns one breakpoint later since its content column is
-       already narrower) ── */
+    /* ── Bottom area — LEFT: the attachment drop zone with the Note
+       box BELOW it · RIGHT: Billing Summary (same arrangement in both
+       layouts; the sidebar layout opens the two columns one breakpoint
+       later since its content column is already narrower). The overall
+       discount now lives in the ONE footer row under the items table. ── */
     const bottomArea = (
         <div className={cn('grid gap-2', classicLayout ? 'lg:grid-cols-2' : 'xl:grid-cols-2')}>
           <div className="space-y-1.5">
-            {/* Adjustment — the overall bill discount (Rs / %) */}
-            {adjustmentCard}
-
             {/* Attachment — click or drag & drop (≤ 1 MB) */}
             <Card className="p-2.5">
               <div className="space-y-1.5">
@@ -2295,9 +2340,13 @@ export function PurchaseSheetView() {
         </div>
     )
 
-    /* ── Save actions (bottom right, with shortcuts) ── */
+    /* ── Save actions (bottom right, with shortcuts) — TWO rows per
+       the improvement sketch: Hold / Save on the first row, View Hold /
+       Save + New on the second ── */
     const saveRow = (
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-2.5">
+      <div className="space-y-2 border-t border-border pt-2.5">
+        {/* first row — Hold / Save */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button
             type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
             onClick={holdPurchase}
@@ -2307,20 +2356,23 @@ export function PurchaseSheetView() {
             <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Alt+H</kbd>
           </Button>
           <Button
-            type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
-            onClick={() => setHoldsOpen(true)}
-            title="View held drafts (Alt+V)"
-          >
-            <FolderOpen className="size-4 shrink-0" /> View Hold{holds.length > 0 ? ` (${holds.length})` : ''}
-            <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Alt+V</kbd>
-          </Button>
-          <Button
             className="h-9 gap-1.5 px-2 text-xs" disabled={saveMutation.isPending}
             onClick={() => submitPurchase('save')}
             title="Save purchase (Ctrl+S)"
           >
             <Save className="size-4 shrink-0" /> {saveMutation.isPending ? 'Saving…' : editId ? 'Update' : 'Save'}
             <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Ctrl+S</kbd>
+          </Button>
+        </div>
+        {/* second row — View Hold / Save + New */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            type="button" variant="outline" className="h-9 gap-1.5 px-2 text-xs"
+            onClick={() => setHoldsOpen(true)}
+            title="View held drafts (Alt+V)"
+          >
+            <FolderOpen className="size-4 shrink-0" /> View Hold{holds.length > 0 ? ` (${holds.length})` : ''}
+            <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Alt+V</kbd>
           </Button>
           <Button
             className="h-9 gap-1.5 bg-cyan-600 px-2 text-xs hover:bg-cyan-700" disabled={saveMutation.isPending}
@@ -2331,6 +2383,7 @@ export function PurchaseSheetView() {
             <kbd className="pointer-events-none ml-auto hidden rounded border border-black/15 bg-black/5 px-1 font-mono text-[9px] text-current dark:border-white/25 dark:bg-white/10 sm:inline">Ctrl+⇧S</kbd>
           </Button>
         </div>
+      </div>
     )
 
     /** Right-column content — identical in both layouts. */
