@@ -1690,31 +1690,22 @@ export function PurchaseSheetView() {
     // hold / suspend — never delete) AFTER it
     const contractField = (
       <div className="space-y-1.5">
-        <Label>Contract (MOU)</Label>
-        <div className="flex items-center gap-1.5">
-          <SearchableSelect
-            className="flex-1"
-            triggerClassName="flex-1"
-            options={contractOptions}
-            value={form.contractId}
-            onValueChange={onContractChange}
-            placeholder={form.vendorId
-              ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates')
-              : 'Select a vendor first'}
-            emptyText="No active contracts for this vendor"
-            allowClear
-            disabled={!form.vendorId}
-            aria-label="Contract (MOU) for fixed rates"
-          />
+        {/* the FileSignature menu sits on the LABEL row (the same
+            label-left / actions-right pattern as the Store ⊕ and
+            Vendor ⊕/✕ rows) — beside-the-field it overflowed the
+            narrow 250px sidebar card and clipped at its right edge,
+            and the select gets the full field width below */}
+        <div className="flex items-center justify-between gap-1.5">
+          <Label>Contract (MOU)</Label>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
-                type="button" variant="outline" size="icon" className="size-8 shrink-0"
+                type="button" variant="outline" size="icon" className="size-7 shrink-0"
                 disabled={!form.vendorId}
                 aria-label="Contract menu — add, edit, hold or suspend"
                 title="Contract menu — add, edit, hold or suspend"
               >
-                <FileSignature className="size-4" />
+                <FileSignature className="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
@@ -1753,6 +1744,20 @@ export function PurchaseSheetView() {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        <SearchableSelect
+          className="min-w-0"
+          triggerClassName="min-w-0"
+          options={contractOptions}
+          value={form.contractId}
+          onValueChange={onContractChange}
+          placeholder={form.vendorId
+            ? (contractOptions.length === 0 ? 'No active contracts for this vendor' : 'Blank = manual rates')
+            : 'Select a vendor first'}
+          emptyText="No active contracts for this vendor"
+          allowClear
+          disabled={!form.vendorId}
+          aria-label="Contract (MOU) for fixed rates"
+        />
         {selectedContract?.statusReason && (
           <p className="truncate text-[10px] italic text-muted-foreground" title={`"${selectedContract.statusReason}"`}>
             {selectedContract.status}: &ldquo;{selectedContract.statusReason}&rdquo;
@@ -1770,7 +1775,8 @@ export function PurchaseSheetView() {
           breakdown: Sn · Product · Qty · Scheme · Rate · Amount ·
           Discount · Non-Vatable · Vatable · VAT Amount · Total —
           each line edited / removed through its # three-dots menu;
-       3) the Total Amount box + Department / Branch field below. ── */
+       3) one paper-bill footer row below the table: Department /
+          Branch on the left, the Total Amount box on the right. ── */
 
     // Entry-row draft math (mirrors the committed-line math)
     const draftItem = itemById.get(draft.inventoryItemId)
@@ -1791,11 +1797,15 @@ export function PurchaseSheetView() {
 
           {/* ── ENTRY ROW — fill and press Add; the line drops into the
               table below. The same row edits an existing line (loaded
-              from the table's # menu). ── */}
+              from the table's # menu). Balanced like a paper bill: the
+              Product search flexes to the leftover width (the yellow ⊕
+              on its label row hugs the input), the numeric fields keep
+              fixed comfortable widths, and the Add/Clear action zone is
+              fenced off by a divider so the row never reads glued. ── */}
           <div id="purchase-entry-row" className="rounded-lg border border-border bg-muted/20 p-2">
-            <div className="flex flex-wrap items-end gap-x-2 gap-y-1.5">
+            <div className="flex flex-wrap items-end gap-x-2.5 gap-y-1.5">
               {/* Product — searchable, + quick-create on the label row */}
-              <div className="min-w-[200px] flex-[2_2_0%] space-y-1">
+              <div className="min-w-[210px] flex-1 basis-[210px] space-y-1">
                 <div className="flex items-center justify-between gap-1.5">
                   <Label className="text-[10px] font-medium text-muted-foreground">Product</Label>
                   <button
@@ -1833,7 +1843,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Scheme — vendor promotional deal (Yes / No) */}
-              <div className="w-[92px] shrink-0 space-y-1">
+              <div className="w-[100px] shrink-0 space-y-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Scheme</Label>
                 <Select
                   value={draft.scheme ? 'yes' : 'no'}
@@ -1850,7 +1860,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Quantity */}
-              <div className="w-[86px] shrink-0 space-y-1">
+              <div className="w-[96px] shrink-0 space-y-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Quantity</Label>
                 <Input
                   type="number" min={0} step={0.01}
@@ -1863,7 +1873,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Units — defaults to the item's unit, editable */}
-              <div className="w-[84px] shrink-0 space-y-1">
+              <div className="w-[96px] shrink-0 space-y-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Units</Label>
                 <Input
                   list="purchase-entry-units"
@@ -1881,7 +1891,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Rate — with the "i" previous-unit-costs popup */}
-              <div className="w-[112px] shrink-0 space-y-1">
+              <div className="w-[118px] shrink-0 space-y-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Rate (Rs)</Label>
                 <div className="flex items-center gap-0.5">
                   <Input
@@ -1897,7 +1907,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Total Amount — auto (qty × rate − line discount) */}
-              <div className="w-[116px] shrink-0 space-y-1">
+              <div className="w-[130px] shrink-0 space-y-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Total Amount</Label>
                 <div
                   className="flex h-9 items-center justify-end rounded-md border border-input bg-muted/50 px-2 text-[13px] font-semibold"
@@ -1910,7 +1920,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Discount — Rs / % toggle + value */}
-              <div className="w-[140px] shrink-0 space-y-1">
+              <div className="w-[152px] shrink-0 space-y-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Discount</Label>
                 <div className="flex items-center gap-1">
                   <button
@@ -1934,7 +1944,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* VAT 13% toggle */}
-              <div className="w-[74px] shrink-0 space-y-1">
+              <div className="w-[78px] shrink-0 space-y-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">VAT</Label>
                 <button
                   type="button" role="switch" aria-checked={draft.vatEnabled}
@@ -1951,8 +1961,10 @@ export function PurchaseSheetView() {
                 </button>
               </div>
 
-              {/* Add / Clear (or Update / Cancel while editing) */}
-              <div className="flex shrink-0 items-center gap-1.5 pb-0.5">
+              {/* Add / Clear (or Update / Cancel while editing) —
+                  fenced off from the fields by a divider so the action
+                  buttons read as their own zone, not a glued-on tail */}
+              <div className="flex shrink-0 items-center gap-1.5 border-l border-border pb-0.5 pl-2.5">
                 <Button
                   type="button"
                   className="h-9 gap-1 px-2.5 text-xs"
@@ -2080,20 +2092,15 @@ export function PurchaseSheetView() {
             <p className="mt-2"><FieldError>Add at least one item and a quantity greater than 0</FieldError></p>
           )}
 
-          {/* Total Amount box (after all line discounts), then the
-              Department / Branch field right after it — when filled the
-              purchase auto-posts a voucher for this department */}
-          <div className="mt-2.5 space-y-2.5 border-t border-border pt-2.5">
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <div className="flex items-baseline gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5">
-                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Amount</span>
-                <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(subtotal)}</span>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Total Amount + Department / Branch — one paper-bill footer
+              row under the table: department on the left, the running
+              total on the right. When a department is filled the
+              purchase auto-posts a voucher for it */}
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <Label className="shrink-0 text-xs">Department / Branch</Label>
               <SearchableSelect
-                className="min-w-0 flex-1 sm:max-w-xs"
+                className="min-w-0 flex-1 sm:max-w-[280px]"
                 triggerClassName="h-8"
                 options={departmentOptions}
                 value={form.department}
@@ -2104,6 +2111,10 @@ export function PurchaseSheetView() {
                 allowClear
                 aria-label="Department or branch for voucher posting"
               />
+            </div>
+            <div className="flex shrink-0 items-baseline gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Amount</span>
+              <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(subtotal)}</span>
             </div>
           </div>
         </Card>
@@ -2237,33 +2248,42 @@ export function PurchaseSheetView() {
             </Card>
           </div>
 
-          {/* Billing Summary */}
-          <Card className="p-2.5">
+          {/* Billing Summary — stretches to match the left column's
+              height (grid default); the amount-in-words strip pins to
+              the card bottom so a tall left column doesn't leave dead
+              space under the Grand Total */}
+          <Card className="flex flex-col p-2.5">
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Billing Summary</h3>
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Subtotal Amount</span>
-                <span className="font-medium">{formatNPR(subtotal)}</span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Discount Amount</span>
-                <span className="font-medium text-red-600">−{formatNPR(overallDiscount)}</span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Non-taxable Amount</span>
-                <span className="font-medium">{formatNPR(nonTaxable)}</span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Vatable Amount</span>
-                <span className="font-medium">{formatNPR(taxable)}</span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">VAT 13%</span>
-                <span className="font-medium">{formatNPR(vatAmount)}</span>
-              </div>
-              <div className="flex items-center justify-between border-t border-border pt-2.5">
-                <span className="text-xs font-semibold">Grand Total</span>
-                <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(grandTotal)}</span>
+            <div className="flex flex-1 flex-col gap-y-2.5">
+              {/* the summary rows spread evenly over the stretched card
+                  (justify-between grows the gaps) so the extra height
+                  from the taller left column doesn't pile up in one
+                  hole above the Amount-in-words footer */}
+              <div className="flex flex-1 flex-col justify-between gap-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Subtotal Amount</span>
+                  <span className="font-medium">{formatNPR(subtotal)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Discount Amount</span>
+                  <span className="font-medium text-red-600">−{formatNPR(overallDiscount)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Non-taxable Amount</span>
+                  <span className="font-medium">{formatNPR(nonTaxable)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Vatable Amount</span>
+                  <span className="font-medium">{formatNPR(taxable)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">VAT 13%</span>
+                  <span className="font-medium">{formatNPR(vatAmount)}</span>
+                </div>
+                <div className="flex items-center justify-between border-t border-border pt-2.5">
+                  <span className="text-xs font-semibold">Grand Total</span>
+                  <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(grandTotal)}</span>
+                </div>
               </div>
 
               <div className="rounded-md bg-muted/50 p-2">
