@@ -1,0 +1,65 @@
+{
+  "cookies": [
+    {
+      "name": "__meridian_rt",
+      "value": "2f2b7554001e07fdc0c10d95760379ee2100b593142af9d318c804dbe6c50bd9a7be60cf3a28b08ecd2668fe6e5a5b9096659309d177f976e5e2e1d7ba93182f",
+      "domain": "localhost",
+      "path": "/",
+      "expires": 1799241239.828327,
+      "size": 141,
+      "httpOnly": true,
+      "secure": false,
+      "session": false,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "__meridian_csrf",
+      "value": "f8cc0f59067ee786a48a09656a5a4bdce06e37f4d1fa9f328fb726f4a767784b",
+      "domain": "localhost",
+      "path": "/",
+      "expires": 1799241239.828442,
+      "size": 79,
+      "httpOnly": false,
+      "secure": false,
+      "session": false,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "__meridian_csrf_prev",
+      "value": "3e5be8e31acd4602c71fcaae2c9500d5efa093bc6a4027370f4b685ebf12e99c",
+      "domain": "localhost",
+      "path": "/",
+      "expires": 1798636499.828464,
+      "size": 84,
+      "httpOnly": false,
+      "secure": false,
+      "session": false,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": [
+    {
+      "origin": "http://localhost:3000",
+      "localStorage": [
+        {
+          "name": "meridian-property",
+          "value": "{\"state\":{\"activeProperty\":{\"id\":\"prop-001\",\"name\":\"Meridian Hotel\",\"code\":\"MH\",\"city\":\"Kathmandu\",\"country\":\"Nepal\",\"starRating\":5,\"active\":true,\"address\":\"Thamel, Kathmandu\",\"phone\":\"+977-1-4567890\",\"email\":\"info@meridianhotel.com\",\"currency\":\"NPR\",\"timezone\":\"Asia/Kathmandu\",\"totalRooms\":81,\"taxRate\":13,\"serviceCharge\":10}},\"version\":0}"
+        },
+        {
+          "name": "meridian-settings",
+          "value": "{\"state\":{\"settings\":{\"taxRate\":\"13\",\"serviceCharge\":\"10\",\"tourismTax\":0,\"gstEnabled\":false,\"cancellationPolicy\":\"moderate\",\"cancellationHours\":24,\"noShowCharge\":100,\"depositRequired\":false,\"depositPercent\":20,\"earlyCheckInCharge\":500,\"lateCheckoutCharge\":500,\"guaranteeRequired\":true,\"acceptCash\":\"true\",\"acceptCard\":\"true\",\"acceptBankTransfer\":true,\"acceptDigitalWallet\":true,\"acceptCheque\":false,\"cardTypes\":[\"visa\",\"mastercard\"],\"defaultCheckIn\":\"14:00\",\"defaultCheckOut\":\"11:00\",\"nightAuditTime\":\"23:00\",\"hotelName\":\"Meridian Hotel\",\"hotelCode\":\"MH\",\"city\":\"Kathmandu\",\"country\":\"Nepal\",\"phone\":\"+977-1-4567890\",\"email\":\"info@meridian.com\",\"starRating\":5,\"address\":\"Thamel, Kathmandu 44600\",\"website\":\"www.meridianhotel.com\",\"defaultMaxOccupancy\":2,\"defaultFloor\":1,\"autoAssignRoom\":false,\"autoRoomStatusUpdate\":true,\"minNightsDefault\":1,\"maxNightsDefault\":30,\"smtpHost\":\"smtp.meridianhotel.com\",\"smtpPort\":587,\"smtpUser\":\"noreply@meridianhotel.com\",\"smtpPassword\":\"\",\"smtpEncryption\":\"tls\",\"emailFromName\":\"Meridian Hotel\",\"emailSignature\":\"Best regards,\\nMeridian Hotel Front Desk\",\"sendBookingConfirmation\":true,\"sendCheckoutReminder\":true,\"sendPromoEmails\":false,\"autoPrintReceipt\":false,\"autoPrintFolio\":false,\"printHeader\":\"MERIDIAN HOTEL — Thamel, Kathmandu\",\"printFooter\":\"Thank you for staying with us!\",\"showLogoOnPrint\":true,\"invoiceFormat\":\"detailed\",\"receiptCopies\":1,\"apiKey\":\"mrk_api_xxxxxxxxxxxxxxxxxxxx\",\"apiEnabled\":false,\"channelSyncInterval\":15,\"webhooksEnabled\":false,\"webhookUrl\":\"\",\"posIntegration\":false,\"crmIntegration\":true,\"autoLogout\":\"30min\",\"autoBackup\":true,\"autoBackupInterval\":\"daily\",\"lastBackupDate\":\"2026-12-30T13:13:57.346Z\",\"dataRetentionDays\":365,\"notifCheckInReminders\":true,\"notifCheckOutReminders\":true,\"notifOverbookingAlerts\":true,\"notifLowStockAlerts\":true,\"notifPaymentReceived\":true,\"notifNightAuditAlert\":false,\"notifNewReservations\":true,\"notifMaintenanceAlerts\":true,\"notifShiftHandover\":true,\"notifHkTaskCompleted\":false,\"displayPosFloorMapView\":true,\"displayPosItemIcons\":true,\"displayDashboardCharts\":true,\"displayDashboardActivity\":true,\"displayDashboardQuickActions\":true,\"displayBsDates\":true,\"displayFloorLegend\":true,\"displayTableGuestNames\":true,\"displayToastDesktopPosition\":\"top-center\",\"displayToastMobilePosition\":\"top-right\",\"displayToastDuration\":4000,\"displayToastMaxVisible\":3,\"displayUiAnimations\":true},\"_loaded\":true,\"_loading\":false},\"version\":0}"
+        },
+        {
+          "name": "meridian-auth",
+          "value": "{\"state\":{\"user\":{\"id\":\"admin-001\",\"email\":\"admin@meridian.com\",\"firstName\":\"Rajesh\",\"lastName\":\"Sharma\",\"role\":\"admin\",\"department\":\"Management\",\"position\":\"General Manager\",\"avatarUrl\":null},\"isAuthenticated\":true},\"version\":0}"
+        }
+      ],
+      "sessionStorage": [
+        {
+          "name": "__meridian_csrf_st",
+          "value": "f8cc0f59067ee786a48a09656a5a4bdce06e37f4d1fa9f328fb726f4a767784b"
+        }
+      ]
+    }
+  ]
+}
