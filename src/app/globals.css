@@ -3,6 +3,17 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Extra-wide desktop tier for full-width data forms (e.g. the purchase
+   entry row, which collapses into a single paper-bill line at this
+   width). Tailwind v4 ships nothing between 2xl (1536px) and infinity,
+   so the 3xl screen is registered here. Must be a PLAIN @theme block —
+   breakpoint tokens inside "@theme inline" do not generate variants. */
+@theme {
+  /* rem (not px) so Tailwind sorts it after 2xl/96rem in the variant
+     cascade — px-valued screens mis-sort before the standard screens. */
+  --breakpoint-3xl: 112.5rem;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -778,4 +789,3 @@ html.ui-no-anim *::after {
   animation-iteration-count: 1 !important;
   scroll-behavior: auto !important;
 }
-

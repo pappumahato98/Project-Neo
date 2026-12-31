@@ -35,11 +35,16 @@
  *        Quantity · Units · Rate (the "i" previous-unit-costs popup
  *        sits inline after the label, always visible) · Total Amount
  *        (auto) · Discount (Rs or %) · VAT 13% · Department / Branch
- *        · Add / Clear. On MOBILE the row stacks in controlled rows —
- *        Product / Scheme-Qty-Units / Rate-Total Amount / Discount-
- *        VAT-Department / Add-Clear. Scheme = Yes locks every field
- *        except Quantity + Department (a free-quantity deal that adds
- *        surplus stock — rate, discount & VAT reset to 0). Added
+ *        · Add / Clear. The row always fits row-wise — a controlled
+ *        12-column grid, never flex-wrap: on MOBILE the fields stack in
+ *        controlled rows — Product / Scheme-Qty-Units / Rate-Total
+ *        Amount / Discount-VAT-Department / Add-Clear; at lg two
+ *        balanced rows (Product·Scheme·Qty·Units, then Rate·Total·
+ *        Discount·VAT·Department) with Add/Clear a full-width footer;
+ *        from xl Add/Clear joins the numeric row; from 1800px up every
+ *        field sits in ONE paper-bill line. Scheme = Yes locks every
+ *        field except Quantity + Department (a free-quantity deal that
+ *        adds surplus stock — rate, discount & VAT reset to 0). Added
  *        lines appear in the read-only table below with the per-line
  *        breakdown — Sn · Product · Qty · Scheme · Rate · Amount ·
  *        Discount · Non-Vatable · Vatable · VAT Amount · Total —
@@ -60,7 +65,7 @@
  */
 
 import { toast } from 'sonner'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api'
 import { Card, CardContent } from '@/components/ui/card'
@@ -506,6 +511,15 @@ function fmtAdDisplay(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
   return `${pad2(d.getDate())}-${pad2(d.getMonth() + 1)}-${d.getFullYear()}`
+}
+
+/* Uniform label row for the Vendor Details fields. The icon rows (Store
+   ⊕, Vendor ⊕/✕, Contract menu) are 28px (size-7) tall; without this,
+   plain-label fields start their input 13px higher and the boxes in a
+   shared classic-layout row misalign. Every field gets the same fixed
+   h-7 label row so all inputs start at the same y in both layouts. */
+function FieldLabel({ children }: { children: ReactNode }) {
+  return <div className="flex h-7 items-center">{children}</div>
 }
 
 function UnitCostInfoButton({ item, history }: {
@@ -1556,7 +1570,7 @@ export function PurchaseSheetView() {
     // Fiscal year — the running year + the finance-enabled years
     const fyField = (
       <div className="space-y-1.5">
-        <Label>Fiscal Year *</Label>
+        <FieldLabel><Label>Fiscal Year *</Label></FieldLabel>
         <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
           <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Fiscal year">
             <SelectValue placeholder="Select fiscal year" />
@@ -1606,7 +1620,7 @@ export function PurchaseSheetView() {
     // Purchase date — AD (modern calendar) & BS (Nepali calendar)
     const purchaseAdField = (
       <div className="space-y-1.5">
-        <Label>Purchase Date (AD) *</Label>
+        <FieldLabel><Label>Purchase Date (AD) *</Label></FieldLabel>
         <AdDateField
           value={form.purchaseDate}
           onChange={onPurchaseDateChange}
@@ -1617,7 +1631,7 @@ export function PurchaseSheetView() {
     )
     const purchaseBsField = (
       <div className="space-y-1.5">
-        <Label>Purchase Date (BS)</Label>
+        <FieldLabel><Label>Purchase Date (BS)</Label></FieldLabel>
         <BsDateField
           miti={form.purchaseMitiBS}
           onChange={onPurchaseMitiChange}
@@ -1631,7 +1645,7 @@ export function PurchaseSheetView() {
     // Billing date — defaults to the purchase date until edited
     const billAdField = (
       <div className="space-y-1.5">
-        <Label>Billing Date (AD) *</Label>
+        <FieldLabel><Label>Billing Date (AD) *</Label></FieldLabel>
         <AdDateField
           value={form.billDate}
           onChange={onBillDateChange}
@@ -1642,7 +1656,7 @@ export function PurchaseSheetView() {
     )
     const billBsField = (
       <div className="space-y-1.5">
-        <Label>Billing Date (BS)</Label>
+        <FieldLabel><Label>Billing Date (BS)</Label></FieldLabel>
         <BsDateField
           miti={form.mitiBS}
           onChange={onMitiChange}
@@ -1699,7 +1713,7 @@ export function PurchaseSheetView() {
 
     const invoiceField = (
       <div className="space-y-1.5">
-        <Label>Invoice No. / Bill No. *</Label>
+        <FieldLabel><Label>Invoice No. / Bill No. *</Label></FieldLabel>
         <Input
           placeholder="e.g., INV-2045"
           className="h-8 text-xs"
@@ -1713,7 +1727,7 @@ export function PurchaseSheetView() {
     // Payment mode — always blank, picked manually (Credit first)
     const payModeField = (
       <div className="space-y-1.5">
-        <Label>Payment Mode *</Label>
+        <FieldLabel><Label>Payment Mode *</Label></FieldLabel>
         <SearchableSelect
           options={payModeOptions}
           value={form.paymentMode}
@@ -1837,23 +1851,29 @@ export function PurchaseSheetView() {
 
           {/* ── ENTRY ROW — fill and press Add; the line drops into the
               table below. The same row edits an existing line (loaded
-              from the table's # menu). Responsive per the improvement
-              sketch: on MOBILE the fields stack in controlled rows —
-              Product on its own row, then Scheme/Qty/Units, then
-              Rate/Total Amount, then Discount/VAT/Department, then
-              Add/Clear; from lg up it is ONE balanced paper-bill row
-              (Product flexes to the leftover width, the numeric fields
-              keep fixed comfortable widths, the Add/Clear action zone
-              is fenced off by a divider). The Product ⊕ quick-create
-              and the Rate ⓘ sit inline on the LEFT after their label
-              text. Scheme = Yes locks every field except Quantity and
-              Department (a scheme item is free quantity that adds
-              surplus stock — rate, discount & VAT reset to 0). ── */}
+              from the table's # menu). Row-wise fit at EVERY width —
+              a controlled 12-column grid (never flex-wrap, which broke
+              rows at arbitrary points and left orphan boxes):
+              • <lg  (mobile/tablet): the improvement-sketch rows —
+                Product · Scheme/Qty/Units · Rate/Total Amount ·
+                Discount/VAT/Department · Add/Clear;
+              • lg   (1024+): row A = Product · Scheme · Qty · Units,
+                row B = Rate · Total Amount · Discount · VAT ·
+                Department, Add/Clear a full-width footer row;
+              • xl   (1536+): Add/Clear joins row B (with the divider);
+              • ≥1800px: ONE balanced paper-bill row — every field in a
+                single line, the Add/Clear zone fenced off by a divider.
+              The Product ⊕ quick-create and the Rate ⓘ sit inline on
+              the LEFT after their label text. Scheme = Yes locks every
+              field except Quantity and Department (a scheme item is
+              free quantity that adds surplus stock — rate, discount &
+              VAT reset to 0). ── */}
           <div id="purchase-entry-row" className="rounded-lg border border-border bg-muted/20 p-2">
-            <div className="grid grid-cols-6 gap-x-2 gap-y-1.5 lg:flex lg:flex-wrap lg:items-end lg:gap-x-2.5">
+            <div className="grid grid-cols-6 gap-x-2 gap-y-1.5 lg:grid-cols-12 lg:items-end lg:gap-x-2.5">
               {/* Product — searchable + quick-create ⊕ inline after the
-                  label text; flexes to the leftover width from lg up */}
-              <div className="col-span-6 space-y-1 lg:min-w-[180px] lg:flex-1 lg:basis-[180px]">
+                  label text; widest cell of row A, narrows to a single
+                  paper-bill slot from 1800px up */}
+              <div className="col-span-6 space-y-1 lg:col-span-4 3xl:col-span-2">
                 <div className="flex items-center gap-1.5">
                   <Label className="text-[10px] font-medium text-muted-foreground">Product</Label>
                   <button
@@ -1890,7 +1910,7 @@ export function PurchaseSheetView() {
 
               {/* Scheme — vendor promotional deal (Yes / No). Yes locks
                   every field except Qty & Department (surplus stock) */}
-              <div className="col-span-2 space-y-1 lg:w-[90px] lg:shrink-0">
+              <div className="col-span-2 space-y-1 lg:col-span-2 3xl:col-span-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Scheme</Label>
                 <Select value={draft.scheme ? 'yes' : 'no'} onValueChange={onDraftSchemeChange}>
                   <SelectTrigger size="sm" className="h-9 text-xs" aria-label="Vendor scheme for this line">
@@ -1904,7 +1924,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Quantity — stays editable under a scheme */}
-              <div className="col-span-2 space-y-1 lg:w-[88px] lg:shrink-0">
+              <div className="col-span-2 space-y-1 lg:col-span-3 3xl:col-span-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Quantity</Label>
                 <Input
                   type="number" min={0} step={0.01}
@@ -1917,7 +1937,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Units — defaults to the item's unit, editable */}
-              <div className="col-span-2 space-y-1 lg:w-[88px] lg:shrink-0">
+              <div className="col-span-2 space-y-1 lg:col-span-3 3xl:col-span-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Units</Label>
                 <Input
                   list="purchase-entry-units"
@@ -1938,7 +1958,7 @@ export function PurchaseSheetView() {
               {/* Rate — the "i" previous-unit-costs popup sits inline
                   after the label text (always visible, even before a
                   product is picked) */}
-              <div className="col-span-3 space-y-1 lg:w-[110px] lg:shrink-0">
+              <div className="col-span-3 space-y-1 lg:col-span-2 3xl:col-span-1">
                 <div className="flex items-center gap-1">
                   <Label className="text-[10px] font-medium text-muted-foreground">Rate (Rs)</Label>
                   <UnitCostInfoButton item={draftItem} history={unitCostHistory.get(draft.inventoryItemId) ?? []} />
@@ -1955,7 +1975,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Total Amount — auto (qty × rate − line discount) */}
-              <div className="col-span-3 space-y-1 lg:w-[124px] lg:shrink-0">
+              <div className="col-span-3 space-y-1 lg:col-span-2 3xl:col-span-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Total Amount</Label>
                 <div
                   className="flex h-9 items-center justify-end rounded-md border border-input bg-muted/50 px-2 text-[13px] font-semibold"
@@ -1968,7 +1988,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* Discount — Rs / % toggle + value */}
-              <div className="col-span-2 space-y-1 lg:w-[144px] lg:shrink-0">
+              <div className="col-span-2 space-y-1 lg:col-span-3 xl:col-span-2 3xl:col-span-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Discount</Label>
                 <div className="flex items-center gap-1">
                   <button
@@ -1994,7 +2014,7 @@ export function PurchaseSheetView() {
               </div>
 
               {/* VAT 13% toggle */}
-              <div className="col-span-2 space-y-1 lg:w-[70px] lg:shrink-0">
+              <div className="col-span-2 space-y-1 lg:col-span-2 xl:col-span-1 3xl:col-span-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">VAT</Label>
                 <button
                   type="button" role="switch" aria-checked={draft.vatEnabled}
@@ -2015,7 +2035,7 @@ export function PurchaseSheetView() {
               {/* Department / Branch — bill-level (a filled department
                   auto-posts a voucher); relocated into the entry row
                   and stays editable under a scheme */}
-              <div className="col-span-2 space-y-1 lg:w-[160px] lg:shrink-0">
+              <div className="col-span-2 space-y-1 lg:col-span-3 xl:col-span-2 3xl:col-span-1">
                 <Label className="text-[10px] font-medium text-muted-foreground">Department</Label>
                 <SearchableSelect
                   options={departmentOptions}
@@ -2033,11 +2053,12 @@ export function PurchaseSheetView() {
               {/* Add / Clear (or Update / Cancel while editing) —
                   fenced off from the fields by a divider so the action
                   buttons read as their own zone, not a glued-on tail.
-                  Own full row on mobile with wide touch targets. */}
-              <div className="col-span-6 flex shrink-0 items-center gap-1.5 lg:border-l lg:border-border lg:pb-0.5 lg:pl-2.5">
+                  Full-width footer row up to lg, joins row B from xl,
+                  single paper-bill slot from 1800px up. */}
+              <div className="col-span-6 flex shrink-0 items-center gap-1.5 lg:col-span-12 xl:col-span-3 xl:border-l xl:border-border xl:pb-0.5 xl:pl-2.5 3xl:col-span-2">
                 <Button
                   type="button"
-                  className="h-9 flex-1 gap-1 px-2.5 text-xs lg:flex-none"
+                  className="h-9 flex-1 gap-1 px-2.5 text-xs"
                   onClick={addDraftLine}
                   title={editingKey ? 'Apply the changes to this line' : 'Add the line to the purchase (Enter)'}
                 >
@@ -2046,7 +2067,7 @@ export function PurchaseSheetView() {
                 </Button>
                 <Button
                   type="button" variant="outline"
-                  className="h-9 flex-1 gap-1 px-2.5 text-xs lg:flex-none"
+                  className="h-9 flex-1 gap-1 px-2.5 text-xs"
                   onClick={clearDraft}
                   title={editingKey ? 'Cancel editing this line' : 'Clear the entry row'}
                 >
