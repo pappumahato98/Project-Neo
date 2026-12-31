@@ -47,6 +47,8 @@ const ACCT = {
   OVERTIME_PAY: '5010',
   EMPLOYEE_BENEFITS: '5020',
   TRAINING_EXPENSES: '5030',
+  INVENTORY_FNb: '1400',
+  INVENTORY_BAR: '1410',
   FB_COGS: '5100',
   LAUNDRY_EXPENSES: '5110',
   GIFT_SHOP_COGS: '5120',
@@ -1233,8 +1235,19 @@ export async function postVoidPaymentReversal(params: {
 }
 
 /**
- * Auto-post purchase order delivery (inventory purchase).
- * DR Inventory/F&B COGS, CR Accounts Payable.
+ * Auto-post an inventory purchase (purchase bill / PO approval / GRN).
+ *
+ * A PURCHASE adds STOCK — it debits the INVENTORY ASSET account (1400
+ * Inventory — F&B, or 1410 Inventory — Bar for a bar department), NOT
+ * a COGS expense account: cost of goods sold is recognized when stock
+ * is consumed or sold, not when it is bought. Recoverable input VAT
+ * (13%) on the bill is debited to the VAT control account (2020 VAT
+ * Payable, netting against the collected output VAT); without a VAT
+ * figure the full total lands on the inventory debit.
+ *
+ *   DR 1400 Inventory — F&B    (total − input VAT)
+ *   DR 2020 VAT Payable        (input VAT, when > 0)
+ *      CR 2000 Accounts Payable (bill total)
  */
 export async function postPurchaseOrder(params: {
   poId: string
@@ -1244,31 +1257,66 @@ export async function postPurchaseOrder(params: {
   postedBy: string
   propertyId?: string
   department?: string | null
+  /** recoverable input VAT included in totalAmount (purchase bills) */
+  vatAmount?: number
+  /** document label for the journal description (default "Purchase Order") */
+  docLabel?: string
+  /** journal reference prefix (default "PO") */
+  refPrefix?: string
 }): Promise<void> {
-  const { poId, poNumber, vendorName, totalAmount, postedBy, propertyId, department } = params
+  const {
+    poId, poNumber, vendorName, totalAmount, postedBy, propertyId, department,
+    vatAmount, docLabel = 'Purchase Order', refPrefix = 'PO',
+  } = params
   const total = round2(totalAmount)
+  const vat = Math.max(0, round2(Math.min(vatAmount ?? 0, total)))
+  const netStock = round2(total - vat)
   const deptSuffix = department ? ` — Dept: ${department}` : ''
 
   try {
-    const invAcct = await findAccountByCode(ACCT.FB_COGS, propertyId)
+    // bar department purchases land on the bar inventory account;
+    // everything else on the general F&B inventory account (fallback:
+    // the other inventory account, then the chart self-heal seeds it)
+    const deptLower = (department || '').toLowerCase()
+    const stockCode = deptLower.includes('bar') ? ACCT.INVENTORY_BAR : ACCT.INVENTORY_FNb
+    let stockAcct = await findAccountByCode(stockCode, propertyId)
+    if (!stockAcct) {
+      stockAcct = await findAccountByCode(
+        stockCode === ACCT.INVENTORY_BAR ? ACCT.INVENTORY_FNb : ACCT.INVENTORY_BAR,
+        propertyId,
+      )
+    }
     const apAcct = await findAccountByCode(ACCT.ACCOUNTS_PAYABLE, propertyId)
 
-    if (!invAcct || !apAcct) {
-      console.warn('[AutoPost] Missing accounts for PO, skipping')
+    if (!stockAcct || !apAcct) {
+      console.warn('[AutoPost] Missing inventory or Accounts Payable accounts, skipping purchase post')
       return
     }
 
+    const lines: JournalLineInput[] = []
+    if (vat > 0) {
+      const vatAcct = await findAccountByCode(ACCT.VAT_PAYABLE, propertyId)
+      if (vatAcct) {
+        // net-of-VAT stock cost + recoverable input VAT against the
+        // VAT control account (single control: input nets output)
+        lines.push({ accountId: stockAcct.id, debit: netStock, credit: 0, narration: `Inventory purchase (net of VAT) — ${poNumber}${deptSuffix}` })
+        lines.push({ accountId: vatAcct.id, debit: vat, credit: 0, narration: `Input VAT 13% — ${poNumber}` })
+      }
+    }
+    if (lines.length === 0) {
+      // no VAT to split — the full total is the stock cost
+      lines.push({ accountId: stockAcct.id, debit: total, credit: 0, narration: `Inventory purchase — ${poNumber}${deptSuffix}` })
+    }
+    lines.push({ accountId: apAcct.id, debit: 0, credit: total, narration: `AP — ${vendorName} — ${poNumber}${deptSuffix}` })
+
     await createJournalEntry({
-      description: `Purchase Order ${poNumber} — ${vendorName}${deptSuffix}`,
-      reference: `PO-${poNumber}`,
+      description: `${docLabel} ${poNumber} — ${vendorName}${deptSuffix}`,
+      reference: `${refPrefix}-${poNumber}`,
       sourceModule: 'inventory',
       sourceId: poId,
       createdBy: postedBy,
       propertyId,
-      lines: [
-        { accountId: invAcct.id, debit: total, credit: 0, narration: `Inventory purchase — PO ${poNumber}${deptSuffix}` },
-        { accountId: apAcct.id, debit: 0, credit: total, narration: `AP — ${vendorName} — PO ${poNumber}${deptSuffix}` },
-      ],
+      lines,
     })
   } catch (error) {
     console.error('[AutoPost] postPurchaseOrder error:', error)

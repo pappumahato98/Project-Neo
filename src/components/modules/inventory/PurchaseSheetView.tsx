@@ -26,8 +26,8 @@
  *        contract field sits in its previous position below the
  *        vendor, with its own add / edit / hold / suspend menu);
  *      – 'classic': the previous stacked rows — Vendor Details card (6-box
- *        first row + 4-box second row), then Purchase Items, Attachment /
- *        Note / Billing Summary, save actions.
+ *        first row + 4-box second row), then Purchase Items, Billing
+ *        Summary + save actions (left) / Attachment + Note (right).
  *      Both layouts share the same content column:
  *      – "Purchase Items Description" — a paper-bill ENTRY ROW (per
  *        the improvement sketch): Product (searchable + yellow
@@ -51,11 +51,10 @@
  *        each row edited/removed through its # three-dots menu.
  *        Below the table ONE footer row: Overall Discount (Rs / %)
  *        on the left + the Total Amount box on the right.
- *      – Bottom area: Attachment + Note on the LEFT · Billing Summary
- *        + amount in words on the RIGHT (the drag & drop attachment
- *        ≤ 1 MB stays on the left).
- *      – Save actions bottom right, TWO rows: Hold / Save, then
- *        View Hold / Save + New (with shortcut keys).
+ *      – Bottom area: Billing Summary + amount in words on the
+ *        LEFT, with the save actions (TWO rows: Hold / Save, then View
+ *        Hold / Save + New — shortcut keys) directly below it · the
+ *        Attachment drop zone with the Note box below it on the RIGHT.
  *  • Bill numbers follow the Inventory Settings rules (default
  *    "PU-{fiscal year}-{seq}" e.g. PU-83/84-01) continuing within the
  *    fiscal year; print layout defaults also come from there.
@@ -1569,7 +1568,7 @@ export function PurchaseSheetView() {
 
     // Fiscal year — the running year + the finance-enabled years
     const fyField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <FieldLabel><Label>Fiscal Year *</Label></FieldLabel>
         <Select value={form.fiscalYear} onValueChange={(v) => setForm((f) => ({ ...f, fiscalYear: v }))}>
           <SelectTrigger size="sm" className="h-8 text-xs" aria-label="Fiscal year">
@@ -1590,7 +1589,7 @@ export function PurchaseSheetView() {
     // (always visible on the left), leaving the input box below the
     // full field width
     const storeField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <div className="flex items-center gap-1.5">
           <Label>Store</Label>
           {/* yellow circle "+ Add" — quick-create store */}
@@ -1619,7 +1618,7 @@ export function PurchaseSheetView() {
 
     // Purchase date — AD (modern calendar) & BS (Nepali calendar)
     const purchaseAdField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <FieldLabel><Label>Purchase Date (AD) *</Label></FieldLabel>
         <AdDateField
           value={form.purchaseDate}
@@ -1630,7 +1629,7 @@ export function PurchaseSheetView() {
       </div>
     )
     const purchaseBsField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <FieldLabel><Label>Purchase Date (BS)</Label></FieldLabel>
         <BsDateField
           miti={form.purchaseMitiBS}
@@ -1644,7 +1643,7 @@ export function PurchaseSheetView() {
 
     // Billing date — defaults to the purchase date until edited
     const billAdField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <FieldLabel><Label>Billing Date (AD) *</Label></FieldLabel>
         <AdDateField
           value={form.billDate}
@@ -1655,7 +1654,7 @@ export function PurchaseSheetView() {
       </div>
     )
     const billBsField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <FieldLabel><Label>Billing Date (BS)</Label></FieldLabel>
         <BsDateField
           miti={form.mitiBS}
@@ -1672,7 +1671,7 @@ export function PurchaseSheetView() {
     // selected vendor) sit up on the LABEL row — the search box below
     // gets the full field width
     const vendorField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <div className="flex items-center justify-between gap-1.5">
           <Label>Vendor / Suppliers *</Label>
           <div className="flex items-center gap-2">
@@ -1712,7 +1711,7 @@ export function PurchaseSheetView() {
     )
 
     const invoiceField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <FieldLabel><Label>Invoice No. / Bill No. *</Label></FieldLabel>
         <Input
           placeholder="e.g., INV-2045"
@@ -1726,7 +1725,7 @@ export function PurchaseSheetView() {
 
     // Payment mode — always blank, picked manually (Credit first)
     const payModeField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <FieldLabel><Label>Payment Mode *</Label></FieldLabel>
         <SearchableSelect
           options={payModeOptions}
@@ -1743,7 +1742,7 @@ export function PurchaseSheetView() {
     // Contract (MOU) — blank field + management menu (add / edit /
     // hold / suspend — never delete) AFTER it
     const contractField = (
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         {/* the FileSignature menu sits on the LABEL row (the same
             label-left / actions-right pattern as the Store ⊕ and
             Vendor ⊕/✕ rows) — beside-the-field it overflowed the
@@ -1843,8 +1842,8 @@ export function PurchaseSheetView() {
     const isDraftMouRate = draftMouRate != null && draft.unitCost === draftMouRate
 
     const purchaseItemsCard = (
-        <Card className="p-2.5">
-          <div className="mb-2 flex items-center justify-between">
+        <Card className="p-2">
+          <div className="mb-1.5 flex items-center justify-between">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Purchase Items Description</h3>
             <Badge variant="secondary" className="text-[11px]">{form.lines.length} item{form.lines.length !== 1 ? 's' : ''}</Badge>
           </div>
@@ -1869,7 +1868,7 @@ export function PurchaseSheetView() {
               free quantity that adds surplus stock — rate, discount &
               VAT reset to 0). ── */}
           <div id="purchase-entry-row" className="rounded-lg border border-border bg-muted/20 p-2">
-            <div className="grid grid-cols-6 gap-x-2 gap-y-1.5 lg:grid-cols-12 lg:items-end lg:gap-x-2.5">
+            <div className="grid grid-cols-6 gap-x-2 gap-y-1 lg:grid-cols-12 lg:items-end lg:gap-x-2.5">
               {/* Product — searchable + quick-create ⊕ inline after the
                   label text; widest cell of row A, narrows to a single
                   paper-bill slot from 1800px up */}
@@ -2091,7 +2090,7 @@ export function PurchaseSheetView() {
           </div>
 
           {/* ── Added items — the read-only per-line breakdown table ── */}
-          <div className="mt-2 rounded-lg border border-border">
+          <div className="mt-1.5 rounded-lg border border-border">
             <Table scrollClassName="max-h-[38vh] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10">
                 <TableRow>
@@ -2190,10 +2189,11 @@ export function PurchaseSheetView() {
 
           {/* ── ONE paper-bill footer row under the table: the Overall
               Discount field (Rs / % — relocated here from the old
-              separate Adjustment card) on the left, the running Total
-              Amount box on the right. The old Department / Branch
-              select moved up into the entry row. ── */}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-2">
+              separate Adjustment card) on the left, the bill's GRAND
+              TOTAL (lines + VAT − overall discount — matches the
+              Billing Summary) on the right. The old Department /
+              Branch select moved up into the entry row. ── */}
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border pt-1.5">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               <Label className="shrink-0 text-xs">Overall Discount</Label>
               <ToggleGroup
@@ -2222,150 +2222,18 @@ export function PurchaseSheetView() {
             </div>
             <div className="flex shrink-0 items-baseline gap-2 rounded-lg border border-border bg-muted/50 px-3 py-1.5">
               <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Amount</span>
-              <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(subtotal)}</span>
+              <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(grandTotal)}</span>
             </div>
           </div>
         </Card>
     )
 
-    /* ── Bottom area — LEFT: the attachment drop zone with the Note
-       box BELOW it · RIGHT: Billing Summary (same arrangement in both
-       layouts; the sidebar layout opens the two columns one breakpoint
-       later since its content column is already narrower). The overall
-       discount now lives in the ONE footer row under the items table. ── */
-    const bottomArea = (
-        <div className={cn('grid gap-2', classicLayout ? 'lg:grid-cols-2' : 'xl:grid-cols-2')}>
-          <div className="space-y-1.5">
-            {/* Attachment — click or drag & drop (≤ 1 MB) */}
-            <Card className="p-2.5">
-              <div className="space-y-1.5">
-                <Label>Attachment <span className="text-[10px] font-normal text-muted-foreground">(bill scan / photo, ≤ 1 MB)</span></Label>
-                {form.attachment ? (
-                  <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5">
-                    <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{form.attachment.name}</span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground">{formatFileSize(form.attachment.size)}</span>
-                    <Button
-                      type="button" variant="ghost" size="icon" className="size-6"
-                      aria-label="View attachment" title="View attachment"
-                      onClick={() => openDataUrl(form.attachment!.data)}
-                    >
-                      <Eye className="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button" variant="ghost" size="icon" className="size-6 text-red-500"
-                      aria-label="Remove attachment" title="Remove attachment"
-                      onClick={removeAttachment}
-                    >
-                      <X className="size-3.5" />
-                    </Button>
-                  </div>
-                ) : (
-                  <div
-                    role="button" tabIndex={0}
-                    aria-label="Attach purchase file — click or drag and drop"
-                    onClick={() => document.getElementById('purchase-attachment-input')?.click()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        document.getElementById('purchase-attachment-input')?.click()
-                      }
-                    }}
-                    onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
-                    onDragLeave={() => setDragOver(false)}
-                    onDrop={(e) => {
-                      e.preventDefault()
-                      setDragOver(false)
-                      const file = e.dataTransfer.files?.[0]
-                      if (file) onAttachmentSelected(file)
-                    }}
-                    className={cn(
-                      'flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-3 text-xs transition-colors',
-                      dragOver
-                        ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300'
-                        : 'border-border text-muted-foreground hover:border-cyan-400 hover:bg-cyan-50/40 hover:text-cyan-700 dark:hover:bg-cyan-950/20',
-                    )}
-                  >
-                    <Upload className="size-3.5" />
-                    Drag &amp; drop a file here, or click to attach
-                    <input
-                      id="purchase-attachment-input"
-                      type="file" className="hidden" accept="image/*,.pdf"
-                      onChange={(e) => { onAttachmentSelected(e.target.files?.[0] ?? null); e.target.value = '' }}
-                      aria-label="Attach purchase file"
-                    />
-                  </div>
-                )}
-              </div>
-            </Card>
-
-            {/* Note — below the attachment field */}
-            <Card className="p-2.5">
-              <div className="space-y-1.5">
-                <Label>Note <span className="text-[10px] font-normal text-muted-foreground">(any related purchase description)</span></Label>
-                <Textarea
-                  placeholder="Delivery remarks, due date…"
-                  className="min-h-[52px] text-xs"
-                  value={form.notes}
-                  onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                  rows={3}
-                />
-              </div>
-            </Card>
-          </div>
-
-          {/* Billing Summary — stretches to match the left column's
-              height (grid default); the amount-in-words strip pins to
-              the card bottom so a tall left column doesn't leave dead
-              space under the Grand Total */}
-          <Card className="flex flex-col p-2.5">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Billing Summary</h3>
-            <div className="flex flex-1 flex-col gap-y-2.5">
-              {/* the summary rows spread evenly over the stretched card
-                  (justify-between grows the gaps) so the extra height
-                  from the taller left column doesn't pile up in one
-                  hole above the Amount-in-words footer */}
-              <div className="flex flex-1 flex-col justify-between gap-y-2.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Subtotal Amount</span>
-                  <span className="font-medium">{formatNPR(subtotal)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Discount Amount</span>
-                  <span className="font-medium text-red-600">−{formatNPR(overallDiscount)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Non-taxable Amount</span>
-                  <span className="font-medium">{formatNPR(nonTaxable)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">Vatable Amount</span>
-                  <span className="font-medium">{formatNPR(taxable)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground">VAT 13%</span>
-                  <span className="font-medium">{formatNPR(vatAmount)}</span>
-                </div>
-                <div className="flex items-center justify-between border-t border-border pt-2.5">
-                  <span className="text-xs font-semibold">Grand Total</span>
-                  <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(grandTotal)}</span>
-                </div>
-              </div>
-
-              <div className="rounded-md bg-muted/50 p-2">
-                <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Amount in Words</p>
-                <p className="text-[11px] italic leading-snug">{amountInWords(grandTotal)}</p>
-              </div>
-            </div>
-          </Card>
-        </div>
-    )
-
-    /* ── Save actions (bottom right, with shortcuts) — TWO rows per
-       the improvement sketch: Hold / Save on the first row, View Hold /
-       Save + New on the second ── */
+    /* ── Save actions (with shortcuts) — TWO rows per the improvement
+       sketch: Hold / Save on the first row, View Hold / Save + New on
+       the second. Sits directly BELOW the Billing Summary (the bottom
+       left column of the bottom area). ── */
     const saveRow = (
-      <div className="space-y-2 border-t border-border pt-2.5">
+      <div className="space-y-1.5 border-t border-border pt-2">
         {/* first row — Hold / Save */}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button
@@ -2407,12 +2275,148 @@ export function PurchaseSheetView() {
       </div>
     )
 
+    /* ── Bottom area — LEFT: Billing Summary (with the amount in
+       words) and the save actions directly BELOW it · RIGHT: the
+       Attachment drop zone with the Note box BELOW it (same
+       arrangement in both layouts; the sidebar layout opens the two
+       columns one breakpoint later since its content column is
+       already narrower). The overall discount lives in the ONE footer
+       row under the items table. ── */
+    const bottomArea = (
+        <div className={cn('grid gap-1.5', classicLayout ? 'lg:grid-cols-2' : 'xl:grid-cols-2')}>
+          {/* LEFT — Billing Summary, save actions under it */}
+          <div className="space-y-1.5">
+            <Card className="flex flex-col p-2">
+              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Billing Summary</h3>
+              <div className="flex flex-1 flex-col gap-y-1.5">
+                {/* the summary rows spread evenly over the stretched card
+                    (justify-between grows the gaps) so extra height from
+                    the taller right column doesn't pile up above the
+                    Amount-in-words footer */}
+                <div className="flex flex-1 flex-col justify-between gap-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Subtotal Amount</span>
+                    <span className="font-medium">{formatNPR(subtotal)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Discount Amount</span>
+                    <span className="font-medium text-red-600">−{formatNPR(overallDiscount)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Non-taxable Amount</span>
+                    <span className="font-medium">{formatNPR(nonTaxable)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Vatable Amount</span>
+                    <span className="font-medium">{formatNPR(taxable)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">VAT 13%</span>
+                    <span className="font-medium">{formatNPR(vatAmount)}</span>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-border pt-1.5">
+                    <span className="text-xs font-semibold">Grand Total</span>
+                    <span className="text-base font-bold text-cyan-700 dark:text-cyan-400">{formatNPR(grandTotal)}</span>
+                  </div>
+                </div>
+
+                <div className="rounded-md bg-muted/50 p-2">
+                  <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Amount in Words</p>
+                  <p className="text-[11px] italic leading-snug">{amountInWords(grandTotal)}</p>
+                </div>
+              </div>
+            </Card>
+
+            {saveRow}
+          </div>
+
+          {/* RIGHT — Attachment, with the Note box below it */}
+          <div className="space-y-1.5">
+            {/* Attachment — click or drag & drop (≤ 1 MB) */}
+            <Card className="p-2">
+              <div className="space-y-1">
+                <Label>Attachment</Label>
+                {form.attachment ? (
+                  <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 py-1.5">
+                    <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium">{form.attachment.name}</span>
+                    <span className="shrink-0 text-[10px] text-muted-foreground">{formatFileSize(form.attachment.size)}</span>
+                    <Button
+                      type="button" variant="ghost" size="icon" className="size-6"
+                      aria-label="View attachment" title="View attachment"
+                      onClick={() => openDataUrl(form.attachment!.data)}
+                    >
+                      <Eye className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button" variant="ghost" size="icon" className="size-6 text-red-500"
+                      aria-label="Remove attachment" title="Remove attachment"
+                      onClick={removeAttachment}
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  </div>
+                ) : (
+                  <div
+                    role="button" tabIndex={0}
+                    aria-label="Attach purchase file — click or drag and drop"
+                    onClick={() => document.getElementById('purchase-attachment-input')?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        document.getElementById('purchase-attachment-input')?.click()
+                      }
+                    }}
+                    onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      setDragOver(false)
+                      const file = e.dataTransfer.files?.[0]
+                      if (file) onAttachmentSelected(file)
+                    }}
+                    className={cn(
+                      'flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-2.5 text-xs transition-colors',
+                      dragOver
+                        ? 'border-cyan-500 bg-cyan-50 text-cyan-700 dark:bg-cyan-950/40 dark:text-cyan-300'
+                        : 'border-border text-muted-foreground hover:border-cyan-400 hover:bg-cyan-50/40 hover:text-cyan-700 dark:hover:bg-cyan-950/20',
+                    )}
+                  >
+                    <Upload className="size-3.5" />
+                    Click or drop a file here (≤ 1 MB)
+                    <input
+                      id="purchase-attachment-input"
+                      type="file" className="hidden" accept="image/*,.pdf"
+                      onChange={(e) => { onAttachmentSelected(e.target.files?.[0] ?? null); e.target.value = '' }}
+                      aria-label="Attach purchase file"
+                    />
+                  </div>
+                )}
+              </div>
+            </Card>
+
+            {/* Note — below the attachment field */}
+            <Card className="p-2">
+              <div className="space-y-1">
+                <Label>Note</Label>
+                <Textarea
+                  placeholder="Delivery remarks, due date…"
+                  className="min-h-[52px] text-xs"
+                  value={form.notes}
+                  onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+                  rows={3}
+                />
+              </div>
+            </Card>
+          </div>
+        </div>
+    )
+
     /** Right-column content — identical in both layouts. */
     const mainContent = (
       <>
         {purchaseItemsCard}
         {bottomArea}
-        {saveRow}
       </>
     )
 
@@ -2440,7 +2444,7 @@ export function PurchaseSheetView() {
                 gaps and card padding, no extra row margins */}
             <Card className="p-2">
               <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
-              <div className="grid gap-x-2.5 gap-y-1.5 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="grid gap-x-2 gap-y-1 grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
                 {fyField}
                 {storeField}
                 {purchaseAdField}
@@ -2448,7 +2452,7 @@ export function PurchaseSheetView() {
                 {billAdField}
                 {billBsField}
               </div>
-              <div className="mt-1.5 grid gap-x-2.5 gap-y-1.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mt-1 grid gap-x-2 gap-y-1 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
                 {vendorField}
                 {invoiceField}
                 {payModeField}
@@ -2468,15 +2472,16 @@ export function PurchaseSheetView() {
                 fields stacked vertically — the Contract (MOU) field
                 sits in its previous position below the vendor) — and
                 the Purchase Items Description (entry row + items
-                table) → Adjustment / Attachment + Note / Billing
-                Summary → save actions filling the RIGHT column ── */}
+                table) → Billing Summary + save actions on the LEFT
+                · Attachment + Note on the RIGHT filling the content
+                column ── */}
             <div className="grid items-start gap-1.5 lg:grid-cols-[250px_minmax(0,1fr)]">
               {/* LEFT — Vendor Details (narrow sticky column: fiscal
                   year · store · purchase/billing dates · vendor →
                   invoice → payment mode → contract (MOU) below vendor) */}
-              <Card className="p-2.5 lg:sticky lg:top-1.5 lg:max-h-[calc(100vh-4.5rem)] lg:overflow-y-auto">
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
-                <div className="space-y-2">
+              <Card className="p-2 lg:sticky lg:top-1.5 lg:max-h-[calc(100vh-4.5rem)] lg:overflow-y-auto">
+                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Vendor Details</h3>
+                <div className="space-y-1.5">
                   {fyField}
                   {storeField}
                   {purchaseAdField}

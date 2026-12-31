@@ -9,6 +9,9 @@
     "src/components/modules/inventory/PurchaseSheetView.tsx",
     "src/app/api/inventory/purchase-bills/route.ts",
     "src/app/api/inventory/purchase-bills/[id]/route.ts",
-    "src/lib/store.ts"
+    "src/lib/store.ts",
+    "src/lib/accounting/auto-post.ts",
+    "src/lib/accounting/chart-of-accounts.ts",
+    "src/app/api/inventory/grn/route.ts"
   ]
 }

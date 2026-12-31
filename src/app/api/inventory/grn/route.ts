@@ -221,7 +221,7 @@ async function POSTHandler(request: NextRequest) {
     afterMutation('inventory')
     broadcastEvent('grn:created', { id: grn.id, grnNumber: grn.grnNumber })
 
-    // Auto-post to accounting: DR Inventory/COGS, CR Accounts Payable
+    // Auto-post to accounting: DR Inventory (asset), CR Accounts Payable
     const grnTotalAmount = lines.reduce(
       (sum: number, line: { acceptedQty: number; receivedQty: number; unitPrice: number }) =>
         sum + (line.acceptedQty ?? line.receivedQty) * (line.unitPrice || 0),

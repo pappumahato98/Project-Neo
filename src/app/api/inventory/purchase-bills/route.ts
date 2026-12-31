@@ -517,15 +517,18 @@ async function POSTHandler(request: NextRequest) {
     // bill — consume it so the following bill does not reuse the number
     await consumePurchaseNumberOverride(propertyId)
 
-    // Auto-post to accounting (DR Inventory, CR Accounts Payable) — only
-    // when a department / branch is filled, so the voucher is attributable
-    // to that department's purchase movement
+    // Auto-post to accounting (DR Inventory asset + input VAT, CR
+    // Accounts Payable) — only when a department / branch is filled, so
+    // the voucher is attributable to that department's purchase movement
     if (department && department.trim()) {
       postPurchaseOrder({
         poId: bill.id,
         poNumber: bill.billNumber,
         vendorName: vendor.name,
         totalAmount,
+        vatAmount,
+        docLabel: 'Purchase Bill',
+        refPrefix: 'PB',
         postedBy: receivedBy || 'System',
         department: department.trim(),
         propertyId,
